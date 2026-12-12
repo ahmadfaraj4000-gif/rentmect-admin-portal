@@ -8142,9 +8142,14 @@ function SettingsTab({
   return <section className="settings-grid settings-workspace" data-section={settingsSection}>
     <div className="settings-workspace-nav">
       <div className="filter-pills settings-section-tabs" role="tablist" aria-label="Settings area">
-        {[['pricing', 'Pricing & Billing'], ['marketing', 'Marketing'], ['fleet', 'Fleet Configuration'], ['performance', 'Performance'], ...(canManageEmployeePermissions ? [['employees', 'Employee Access']] : [])].map(([key, label]) => <button type="button" role="tab" aria-selected={settingsSection === key} key={key} className={settingsSection === key ? 'active' : ''} onClick={() => setSettingsSection(key)}>{label}</button>)}
+        {[['pricing', 'Pricing & Billing'], ['marketing', 'Marketing'], ['fleet', 'Fleet Configuration'], ['performance', 'Performance'], ['documents', 'Documents'], ...(canManageEmployeePermissions ? [['employees', 'Employee Access']] : [])].map(([key, label]) => <button type="button" role="tab" aria-selected={settingsSection === key} key={key} className={settingsSection === key ? 'active' : ''} onClick={() => setSettingsSection(key)}>{label}</button>)}
       </div>
     </div>
+
+    {settingsSection === 'documents' && <Panel title="Blank rental agreement">
+      <p className="muted">Print the master agreement and rental addendum on US Letter paper to complete them by hand.</p>
+      <a className="primary-btn" href={import.meta.env.BASE_URL + 'documents/blank-rental-agreement.pdf'} download="Rent Me CT - Blank Rental Agreement.pdf">Download PDF</a>
+    </Panel>}
 
     {settingsSection === 'performance' && <React.Suspense fallback={<Panel title="Performance"><p role="status">Loading performance dashboard…</p></Panel>}><PerformanceTab canManage={canManagePerformance}/></React.Suspense>}
 
