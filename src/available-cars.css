@@ -31,3 +31,32 @@
 @media (max-width: 1050px) { .ac-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 600px) { .ac-grid { grid-template-columns: 1fr; } }
 .ac-actions button[aria-pressed="true"] { color: #fff; background: #123d2a; border-color: #123d2a; }
+
+.ac-checkout { --ink:#725009; --accent:#dea411; --wash:#fff8df; --label:#ffedab; }
+.ac-checkout.ac-late { --ink:#993f0b; --accent:#ed7628; --wash:#fff3e9; --label:#ffdfc6; }
+.ac-checkout .ac-photo { position:relative; height:148px; padding:22px 0 0; box-sizing:border-box; }
+.ac-badge { position:absolute; top:10px; left:12px; display:flex; align-items:center; gap:6px; background:var(--label); color:var(--ink); border-radius:18px; padding:5px 10px; font-size:12px; font-weight:750; }
+.ac-badge i { width:7px; height:7px; border-radius:50%; background:var(--accent); }
+.ac-checkout .ac-title { align-items:baseline; }
+.ac-checkout .ac-title strong { white-space:nowrap; font-size:15px; }
+.ac-checkout .ac-title small { color:#58665e; font-size:12px; font-weight:500; }
+.ac-checkout .ac-info { grid-template-rows:auto auto 1fr auto; gap:4px; }
+.ac-checkout .ac-info p { font-size:13px; }
+.ac-clock { background:var(--wash); color:var(--ink); padding:11px 12px; border-radius:10px; margin:7px 0; align-self:end; }
+.ac-clock > div:first-child, .ac-hold-actions { display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; }
+.ac-clock span, .ac-clock strong, .ac-hold-actions span { display:inline-flex; gap:5px; align-items:center; font-size:13px; font-weight:650; font-variant-numeric:tabular-nums; }
+.ac-clock strong { font-size:19px; letter-spacing:-.4px; }
+.ac-track { margin:8px 0 10px; height:5px; border-radius:6px; background:#0001; overflow:hidden; }
+.ac-track i { display:block; height:100%; border-radius:inherit; background:var(--accent); }
+.ac-trip { color:#403e34; font-size:12px; line-height:1.4; }
+.ac-hold-actions { min-height:36px; }
+.ac-hold-actions span { font-size:12px; color:#5c665e; }
+.available-cars .ac-hold-actions button { background:white; color:#153e2a; border:0; box-shadow:none; font-size:13px; font-weight:700; min-height:36px; padding:6px 0; width:auto; border-radius:8px; }
+.available-cars .ac-hold-actions .ac-release { background:#fff; color:#9c3707; border:1px solid #db956b; padding:7px 13px; }
+.available-cars .ac-hold-actions button:hover { text-decoration:underline; }
+.ac-dialog { width:min(410px,92vw); border:0; padding:24px; border-radius:16px; background:white; color:#173527; overflow-wrap:anywhere; }
+.ac-dialog::backdrop { background:#0b1f1880; }
+.ac-dialog h3 { margin:0 0 12px; }
+.ac-dialog p { font-size:14px; margin:10px 0; }
+.ac-dialog .ac-hold-actions { margin-top:20px; }
+.ac-notice { margin:0; font-weight:600; }
