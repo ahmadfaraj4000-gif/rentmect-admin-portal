@@ -4119,6 +4119,11 @@ function App() {
         cancelUrl,
       },
     }));
+    if (!error && data?.status==='requirements') {
+      const message='The renter must complete '+data.missing.join(', ')+'. The booking link takes them there before payment.';
+      if(mode==='saved') {checkoutWindow?.close();throw new Error(message);}
+      notify(message);
+    }
     if (!error && data?.noPaymentRequired) {
       checkoutWindow?.close();
       notify('The 100% discount completed this booking with the security deposit waived. No Stripe payment link was needed.', 'success');
