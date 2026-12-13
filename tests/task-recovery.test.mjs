@@ -239,3 +239,27 @@ test('revenue snapshot failures remain retryable reads', async()=>{
   await assert.rejects(transport.fetch('https://example.test/rest/v1/rpc/admin_payment_revenue_snapshot',{method:'POST'}),/offline/);
   assert.equal(transport.snapshot().length,0);
 });
+
+test('opening Take Payment can check balances twice without locking a rental or bypassing payment protection', async () => {
+  const transport = createPortalTransport({ storage: memoryStorage(), fetch: async () => json() });
+  transport.setOwner('admin');
+  const url = 'https://example.test/rest/v1/rpc/admin_flexible_payment_state';
+  const read = { method: 'POST', body: JSON.stringify({ p_rental_id: 'r1' }) };
+  const write = { method: 'POST', body: JSON.stringify({ rentalId: 'r1', action: 'record_payment' }) };
+  await Promise.all([transport.fetch(url, read), transport.fetch(url, read)]);
+  const saving = transport.fetch(endpoint, write);
+  await Promise.all([assert.rejects(transport.fetch(endpoint, write), /still processing/), transport.fetch(url, read), saving]);
+  assert.deepEqual(transport.snapshot(), []);
+});
+
+test('reload removes stale payment lookups but keeps interrupted rental writes protected', async () => {
+  const storage = memoryStorage();
+  storage.setItem('rentmect:pending-operations:v1:admin', JSON.stringify([
+    { key: 'rental:r1', rentalId: 'r1', label: 'admin flexible payment state', status: 'sending' },
+    { key: 'rental:r2', rentalId: 'r2', label: 'record payment', status: 'unknown' },
+  ]));
+  const transport = createPortalTransport({ storage, fetch: async () => json() });
+  transport.setOwner('admin');
+  assert.deepEqual(transport.snapshot().map(x => x.key), ['rental:r2']);
+  await assert.rejects(transport.fetch(endpoint, { method: 'POST', body: '{"rentalId":"r2"}' }), /Check saved result/);
+});

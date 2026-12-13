@@ -10,14 +10,16 @@ const TICKET_READ_RPC = new Set([
   'admin_ticket_list', 'admin_ticket_detail', 'admin_ticket_vehicles',
   'admin_ticket_lookup', 'admin_ticket_candidates', 'admin_ticket_customer_flags',
   'admin_performance_report',
-  'admin_payment_revenue_snapshot',
+  'admin_payment_revenue_snapshot', 'admin_flexible_payment_state',
   'admin_customer_directory_page', 'admin_payment_activity_page', 'admin_communication_threads',
   'admin_operation_summaries', 'admin_toll_rental_candidates', 'admin_audit_history_page', 'admin_audit_history_detail',
 ]);
 const isReadRpc = name => READ_RPC.test(name) || TICKET_READ_RPC.has(name);
 function isStoredRead(entry) {
-  // Older builds incorrectly persisted ticket reads as uncertain writes.
-  // Only remove entries whose RPC URL proves that they are read-only.
+  // Legacy rental keys lack a URL. Match only the exact payment lookup
+  // descriptor, preserving uncertain receipts and other rental writes.
+  if (entry.rentalId && entry.key === 'rental:' + entry.rentalId
+    && entry.label === 'admin flexible payment state' && !entry.chargeId) return true;
   try {
     const url = new URL(entry.key, 'https://recovery.invalid');
     return url.pathname.startsWith('/rest/v1/rpc/') && isReadRpc(url.pathname.split('/').at(-1));
