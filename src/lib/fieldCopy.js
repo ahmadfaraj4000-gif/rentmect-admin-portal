@@ -66,3 +66,23 @@ export function fieldCopy(source,{record,rate,odometer,signedAt,editable=false}=
   const stamp=used&&after?'\n\nADMIN SUPPLEMENT\nEntries marked Admin supplement were added after renter signing. They are not renter attestations.\nSigned by /s/ '+record.staff+' · '+record.saved+' · Revision '+record.revision:''
   return {text:prefix+lines.join('\n')+stamp,slots}
 }
+
+// Mirror rentmect_billable_days using scheduled clock values, independent of DST.
+function scheduledMinutes(date,time){
+  const match=/^(\d{1,2}):(\d{2})(?::00)?\s*(AM|PM)?$/i.exec(String(time||'').trim())
+  if(!date||!match)return NaN
+  const [,h,m,period]=match
+  if(+m>59||+h>23||period&&(+h<1||+h>12))return NaN
+  const hour=period?Number(h)%12+(/pm/i.test(period)?12:0):Number(h)
+  return Date.parse(date+'T00:00:00Z')/60000+hour*60+Number(m)
+}
+
+export function rentalRate(rental,account,extensions=[]){
+  if(!account)return ''
+  if(account.pricing_periods?.length)return bookingRate(account.pricing_periods)
+  if(account.swaps?.length||account.vehicle_assignments?.length>1||extensions.some(e=>e.rental_id===rental.id&&e.status==='activated'))return ''
+  const base=rental.base_rental_total
+  if(base==null||base===''||!Number.isFinite(Number(base))||Number(base)<0)return ''
+  const duration=scheduledMinutes(rental.return_date,rental.return_time)-scheduledMinutes(rental.pickup_date,rental.pickup_time)
+  return duration>0?'$'+(Number(base)/Math.ceil(duration/1440)).toFixed(2):''
+}

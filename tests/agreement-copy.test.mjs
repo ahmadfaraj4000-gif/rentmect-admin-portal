@@ -86,3 +86,13 @@ test('legacy copies preserve the renter record and attribute signed additions',(
  assert.ok(source.includes('Unlimited Mileage: [ ] YES [ ] NO'))
  assert.ok(!fieldCopy(source,{record:{...record,answers:{}}}).text.includes('ADMIN SUPPLEMENT'))
 })
+
+import {rentalRate} from '../src/lib/fieldCopy.js'
+test('single-rate base amount uses Eastern days and excludes fees, swaps and extensions',()=>{
+ const r={id:'fixture',pickup_date:'2026-10-31',pickup_time:'9:00 PM',return_date:'2026-11-01',return_time:'9:00 PM',base_rental_total:33,rental_total:37.95}
+ assert.equal(rentalRate(r,{}),'$33.00')
+ assert.equal(rentalRate({...r,return_time:'9:01 PM'},{}),'$16.50')
+ assert.equal(rentalRate(r,{swaps:[{}]}),'')
+ assert.equal(rentalRate(r,{},[{rental_id:r.id,status:'activated'}]),'')
+ assert.equal(rentalRate(r,{pricing_periods:[{daily_rate:40}]}),'$40.00')
+})

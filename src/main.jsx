@@ -1,5 +1,5 @@
 import {AgreementEditor,useAgreementFields} from './AgreementFields.jsx'
-import {bookingRate,fieldCopy} from './lib/fieldCopy.js'
+import {rentalRate,fieldCopy} from './lib/fieldCopy.js'
 import {confirmAction} from './confirmAction.js'
 const Packet = React.lazy(()=>import('./workspace/Packet.jsx'));
 const Services = React.lazy(()=>import('./workspace/Services.jsx'));
@@ -9070,7 +9070,7 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
         <details className="rental-card-supplement"><summary>Rental details</summary><section className="rental-card-section rental-card-details" aria-labelledby={`rental-details-${rental.id}`}>
           <div className="rental-card-section-heading"><div><small>Operations</small><h4 id={`rental-details-${rental.id}`}>Rental Details</h4></div></div>
           <dl>
-            <dt>Daily rate</dt><dd>{bookingRate(rentalAccount?.pricing_periods)||"Not recorded"}</dd>
+            <dt>Daily rate</dt><dd>{rentalRate(rental,rentalAccount,extensionRequests)||"Not recorded"}</dd>
             <dt>Pickup</dt><dd>{returnMileageContext(rental).baseline != null ? `Recorded · ${formatMiles(returnMileageContext(rental).baseline)}` : 'Not recorded for this vehicle'}</dd>
             <dt>Return</dt><dd>{rental.ending_mileage != null ? `Recorded · ${formatMiles(rental.ending_mileage)}` : 'Not recorded'}</dd>
             <dt>Miles driven</dt><dd>{rental.miles_driven != null || (rental.starting_mileage != null && rental.ending_mileage != null) ? formatMiles(rental.mileage_history_complete === false ? null : (rental.miles_driven ?? calculateMilesDriven(rental.starting_mileage, rental.ending_mileage))) : 'Not recorded'}</dd>
@@ -9224,7 +9224,7 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
           return saved;
         }}
       />}
-      {adminStepScope && <AdminStepCompletionModal rate={bookingRate(rentalAccount?.pricing_periods)} historyEnabled={(!['completed','cancelled'].includes(rental.status) || depositReviewRequired) && !rental.merchant_id}
+      {adminStepScope && <AdminStepCompletionModal rate={rentalRate(rental,rentalAccount,extensionRequests)} historyEnabled={(!['completed','cancelled'].includes(rental.status) || depositReviewRequired) && !rental.merchant_id}
         rental={rental}
         amountDue={rentalBalanceDue || invoiceBalanceDue}
         scope={adminStepScope}
