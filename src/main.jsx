@@ -1,3 +1,5 @@
+const Packet = React.lazy(()=>import('./workspace/Packet.jsx'));
+const Services = React.lazy(()=>import('./workspace/Services.jsx'));
 import { RentalTools } from './workspace/entry.js';
 import { fillAddendum } from './workspace/addendum.js';
 import { AdditionalChargeDialog, editableCharge } from './AdditionalChargeDialog.jsx';
@@ -514,6 +516,11 @@ function updateFetchedState(setter, nextValue, silent) {
 }
 
 function App() {
+  useEffect(()=>{
+    function chargesChanged(){refreshAfterSavedTask()}
+    window.addEventListener('rental-charge-added',chargesChanged)
+    return ()=>window.removeEventListener('rental-charge-added',chargesChanged)
+  })
   const [ticketFocusId, setTicketFocusId] = useState(null);
   const initialAdminParams = new URLSearchParams(window.location.search);
   const requestedAdminTab = initialAdminParams.get('tab') || '';
@@ -6074,7 +6081,7 @@ function CustomerContactModal({ profile: initialProfile, rentals, emailTemplates
   const createPaymentLinkRef = useRef(createPaymentLink);
   const [samplePickupLink,setSamplePickupLink] = useState('');
   const canRequestPickup = sortedRentals.some(r => r.id === rentalId && r.user_id === profile.id && !r.merchant_id && r.agreement_signed && r.payment_status === 'paid' && ['document_review','approved','ready_for_pickup'].includes(r.status));
-  const channelTemplates = channel === 'email' ? emailTemplates : smsTemplates.filter(t=>t.template_key !== 'manual_pickup_inspection' || (canRequestPickup && !charge && !extension && !paymentReceiptId && !createPaymentLink));
+  const channelTemplates = channel === 'email' ? emailTemplates : smsTemplates.filter(t=>t.template_key==='manual_document_upload' ? Boolean(!charge&&!extension&&!paymentReceiptId&&!createPaymentLink&&sortedRentals.some(r=>r.id===rentalId&&r.user_id===profile.id&&!r.merchant_id&&!['completed','cancelled'].includes(r.status))) : t.template_key !== 'manual_pickup_inspection' || (canRequestPickup && !charge && !extension && !paymentReceiptId && !createPaymentLink));
   const pickupRental = sortedRentals.find(r => r.id === rentalId && r.user_id === profile.id && r.reviewPickupAvailable);
   const pickupUrl = RentalTools && pickupRental ? window.location.origin + '/customer?pickupRental=' + encodeURIComponent(pickupRental.id) + '#pickup' : '';
   const templates = (createPaymentLink || paymentReceiptId || charge || extension) ? channelTemplates.filter(t=>!['manual_custom_contact','manual_contact_invoice'].includes(t.template_key)) : channel === 'sms' && pickupUrl
@@ -8601,6 +8608,7 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
   const depositReviewRequired = needsDepositReview(rental);
   const [depositSettlementOpen, setDepositSettlementOpen] = useState(false);
   const [detailsExpanded, setDetailsExpanded] = useState(initiallyExpanded);
+  const servicesEnabled = !RentalTools && !summaryOnly && !rental.merchant_id && !['completed','cancelled'].includes(rental.status);
   const rentalReviewEnabled = RentalTools && !rental.merchant_id && (!['completed', 'cancelled'].includes(rental.status) || depositReviewRequired);
   const [ledgerTab, setLedgerTab] = useState('payments');
   const [activityOpen, setActivityOpen] = useState(true);
@@ -9020,6 +9028,7 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
       <div className="rental-card-left-column">
         <RentalLedger onTabChange={setLedgerTab} id={`ledger-${rental.id}`} payments={<>{flexibleReadError && <p role="alert">Allocated payment history could not load: {flexibleReadError} <button type="button" onClick={refreshFlexibleState}>Retry</button></p>}<RentalPaymentHistory compact payments={paymentHistory} rental={rental} allocations={depositAllocations} onReceiptAction={recordExternalTollPayment ? async (id, form, action) => { const result = await recordExternalTollPayment(rental.id, id, form, action); await refreshFlexibleState(); return result; } : null} canRefund={Boolean(refundRentalPayment)} /></>}
           charges={<>
+          {servicesEnabled && ledgerTab === 'charges' && <React.Suspense fallback={null}><Services key={rental.id} client={supabase} rental={rental} mode="tolls" admin/></React.Suspense>}
             {rentalReviewEnabled && ledgerTab === 'charges' && <RentalTools mode="tolls" />}
             <RentalChargeManager ledger rental={rental} depositAllocations={depositAllocations} charges={trueAdditionalCharges} onReceivePayment={rental.status === 'completed' && recordExternalTollPayment ? openReceivePayment : null} serviceFees={serviceFees} addRentalCharge={addRentalCharge} changeAdditionalCharge={changeAdditionalCharge} waiveRentalCharge={waiveRentalCharge} chargeRentalSavedCard={chargeRentalSavedCard} recordExternalRentalCharge={recordExternalRentalCharge} recordExternalTollPayment={recordExternalTollPayment} sendPaymentLink={(charge) => setContactModal({ charge })}  notify={notify} /></>} activity={<details className="rental-card-activity" open={activityOpen} onToggle={event => setActivityOpen(event.currentTarget.open)}>
       <summary><span><History size={15}/> Extension &amp; rental activity</span><em>{rentalExtensions.length + rentalReports.length + stepCompletions.length + activityEvents.length}{activityPage.more ? '+' : ''} items</em><ChevronDown size={16}/></summary>
@@ -9072,6 +9081,7 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
               else setAdminStepScope(document.document_type);
             } : null}
           />
+          {servicesEnabled && <React.Suspense fallback={null}><Services key={rental.id} client={supabase} rental={rental} mode="drivers" admin/></React.Suspense>}
           {rentalReviewEnabled && <RentalTools mode="drivers" />}
         </section></details>
       </div>
@@ -10316,14 +10326,15 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
   }
 
   return createPortal(<div className={`admin-modal-backdrop ${scope === 'agreement' ? 'agreement-step-backdrop' : ''}`} role="presentation">
-    <StepForm ref={dialogRef} className={`admin-modal admin-step-modal ${scope === 'agreement' ? 'agreement-step-modal' : ''}`} role="dialog" aria-modal="true" aria-labelledby="admin-step-title" onSubmit={reviewDocuments ? undefined : documentTab === 'invoices' ? event => event.preventDefault() : paperMode ? event => { event.preventDefault(); void savePaperAgreement(); } : completeStep}>
+    <StepForm ref={dialogRef} className={`admin-modal admin-step-modal ${scope === 'agreement' ? 'agreement-step-modal' : ''}`} role="dialog" aria-modal="true" aria-labelledby="admin-step-title" onSubmit={reviewDocuments ? undefined : documentTab !== 'agreements' ? event => event.preventDefault() : paperMode ? event => { event.preventDefault(); void savePaperAgreement(); } : completeStep}>
       <header className="admin-modal-header"><CheckCircle2 size={21}/><div><small>Admin-assisted booking</small><strong id="admin-step-title">{scope === 'agreement' ? 'Documents' : complete ? `Review ${label}` : `Complete ${label}`}</strong><span>{rental.profiles?.full_name || rental.customer_name_snapshot} • every action is added to activity history</span></div><button type="button" className="admin-close-button" onClick={onCancel} disabled={busy || invoiceBusy} aria-label={`Close ${label} step`}><XCircle size={20}/></button></header>
       {scope === 'agreement' && <div role="tablist" aria-label="Document type" className="document-tabs" onKeyDown={navigateDocuments}>
-        {['agreements', ...(invoicesEnabled || reviewDocuments ? ['invoices'] : []), ...(reviewDocuments ? ['affidavit'] : [])].map(tab =>
+        {['agreements', ...(invoicesEnabled || reviewDocuments ? ['invoices'] : []), ...(historyEnabled ? ['affidavit'] : [])].map(tab =>
           <button type="button" role="tab" key={tab} value={tab} id={'tab-'+tab} aria-controls={'panel-'+tab}
             aria-selected={documentTab===tab} tabIndex={documentTab===tab ? 0 : -1} disabled={busy || invoiceBusy}
             onClick={()=>selectDocument(tab)}>{tab==='agreements' ? <FileSignature size={17}/> : <ReceiptText size={17}/>}{tab==='affidavit'?'Affidavit of Liability':prettyStatus(tab)}</button>)}
       </div>}
+      {!RentalTools && scope==='agreement' && historyEnabled && <React.Suspense fallback={<p>Loading document tools…</p>}><Packet key={rental.id} rental={rental} tab={documentTab} client={supabase} invoices={invoicesEnabled}/></React.Suspense>}
       {reviewDocuments && <div id={'panel-'+documentTab} role="tabpanel" aria-labelledby={'tab-'+documentTab}><RentalTools mode="documents" tab={{agreements:'Agreements',invoices:'Invoices',affidavit:'Affidavit of Liability'}[documentTab]}/></div>}
       {!reviewDocuments && scope === 'agreement' && invoicesEnabled && <div id="panel-invoices" role="tabpanel" aria-labelledby="tab-invoices" hidden={documentTab!=='invoices'}>
         {invoiceOpened && <InvoicePanel client={supabase} rental={rental} templateId={invoiceTemplateId} onBusy={setInvoiceBusy}/>}
