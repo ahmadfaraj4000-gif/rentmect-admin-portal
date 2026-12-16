@@ -10709,3 +10709,13 @@ input[type="radio"] {
 .document-controls .document-tabs:has(#tab-inspection) svg{display:none}
 .inspection-document>strong{font-size:17px}
 .inspection-document article p{margin:3px 0;color:#466054}
+
+.admin-modal .pickup-correction {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  color: #164c38;
+  margin-bottom: 12px;
+}
+.admin-modal .pickup-correction :is(h3,p) { margin: 0; }
+.admin-modal .pickup-correction :is(p,span) { font: 14px/1.5 system-ui; color: #364f45; }
