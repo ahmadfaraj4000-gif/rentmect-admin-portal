@@ -41,3 +41,10 @@ test('the duplicate-prone manual TollSpot charge action is not exposed', () => {
   assert.doesNotMatch(source, /Create Pending Charge/);
   assert.doesNotMatch(source, /rpc\('admin_create_tollspot_charge'/);
 });
+
+test('sync settings never enable charging and staff confirm matched crossings', () => {
+  assert.doesNotMatch(source, /tollspot_auto_create_charges: true|Automatic toll charges are always on/)
+  assert.match(source, /Create charge<\/button>/)
+  assert.match(source, /runQueueAction\('admin_charge_matched_toll'.*Confirm charge/)
+  assert.match(source, /value="tolls">Tolls and packages/)
+})

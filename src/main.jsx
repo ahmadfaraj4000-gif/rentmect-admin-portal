@@ -149,7 +149,7 @@ const DEFAULT_BILLING_AUTOMATION = {
   automatic_deposit_release_enabled: true,
   deposit_release_delay_days: 30,
   tollspot_automatic_sync_enabled: true,
-  tollspot_auto_create_charges: true,
+  tollspot_auto_create_charges: false,
 };
 const DEFAULT_BOOKING_PAGE_SETTING = {
   active_provider: 'supabase',
@@ -3220,7 +3220,7 @@ function App() {
       automatic_deposit_release_enabled: Boolean(billingAutomation.automatic_deposit_release_enabled),
       deposit_release_delay_days: delayDays,
       tollspot_automatic_sync_enabled: Boolean(billingAutomation.tollspot_automatic_sync_enabled),
-      tollspot_auto_create_charges: true,
+      tollspot_auto_create_charges: false,
       updated_at: new Date().toISOString(),
       updated_by: session?.user?.id || null,
     };
@@ -5094,7 +5094,7 @@ function TollsTab({ notify, canCharge, onOpenRental, onChargeCreated }) {
           ? `Transponder verified. ${data.reprocessed || 0} matching toll records were reprocessed.`
         : action === 'sync_fleet'
           ? `${data.synced || 0} TollSpot fleet records synchronized.`
-          : `${data.received || data.tolls?.received || 0} TollSpot charges checked.`,
+          : `${data.received || data.tolls?.received || 0} TollSpot crossings checked.`,
       'success'
     );
     await loadTollspotData({ silent: true });
@@ -5247,6 +5247,7 @@ function TollsTab({ notify, canCharge, onOpenRental, onChargeCreated }) {
     </details>
 
     <Panel title="Toll Attribution Queue" eyebrow="Vehicle + Customer Verification">
+      <p className="muted">Matching a crossing leaves the rental balance unchanged. Confirm a charge to use paid toll credit first. Review posted tolls under Charges → Tolls and packages.</p>
       <EzpassImport onImported={async()=>{setStatusFilter('all');setTransactionOffset(0);await loadTollspotData({silent:true});}}/>
       <div className="toll-queue-toolbar">
         <label className="toll-status-filter">Filter by toll status
@@ -5295,10 +5296,10 @@ function TollsTab({ notify, canCharge, onOpenRental, onChargeCreated }) {
             {transaction.ignored_reason && <p className="toll-work-reason">{transaction.ignored_reason}</p>}
             {(canAssign || (transaction.rental_id && onOpenRental)) && <div className="toll-card-actions">
             {ready && canCharge && <>{chargeReviewId===transaction.id ? <>
-              <strong>Add {money(transaction.total_amount)} to {transaction.customer_name || 'this customer'}’s rental as a pending charge?</strong>
-              <button className="primary-btn" disabled={Boolean(busy)} onClick={()=>runQueueAction('admin_charge_matched_toll',{p_id:transaction.id,p_expected_rental:transaction.rental_id,p_expected_amount:transaction.total_amount},'Pending toll charge created.')}>Confirm charge</button>
+              <strong>Post this {money(transaction.toll_amount ?? transaction.total_amount)} toll to {transaction.customer_name || 'this customer'}’s rental? Paid package credit applies first. Only uncovered tolls and any applicable fee become due.</strong>
+              <button className="primary-btn" disabled={Boolean(busy)} onClick={()=>runQueueAction('admin_charge_matched_toll',{p_id:transaction.id,p_expected_rental:transaction.rental_id,p_expected_amount:transaction.total_amount},'Toll posted. Check Charges → Tolls and packages for credit applied and any amount due.')}>Confirm charge</button>
               <button className="secondary-btn" onClick={()=>setChargeReviewId('')}>Cancel</button></> :
-              <button className="primary-btn" onClick={()=>setChargeReviewId(transaction.id)}>Create {money(transaction.total_amount)} charge</button>}</>}
+              <button className="primary-btn" onClick={()=>setChargeReviewId(transaction.id)}>Create charge</button>}</>}
             {canAssign && <>
               <button type="button" className="secondary-btn" disabled={Boolean(busy)} onClick={() => setRentalReviewId((current) => current === transaction.id ? '' : transaction.id)}>{reviewOpen ? 'Close rental review' : ready ? 'Review rental match' : 'Assign to rental'}</button>
 
@@ -8260,13 +8261,13 @@ function SettingsTab({
     </Panel>}
 
     {settingsSection === 'pricing' && <Panel title="Billing Automation" eyebrow="Tolls and deposits">
-      <p className="muted">TollSpot enrolls every real fleet vehicle, polls for tolls, matches each toll to its vehicle possession history, and adds one idempotent customer charge. Every provider toll remains visible; records that cannot be matched automatically stay in Needs Review for an administrator to verify.</p>
+      <p className="muted">TollSpot imports crossings and matches them to rentals using vehicle possession history. Staff review unmatched crossings in Tolls.</p>
       <form className="portal-form settings-form" onSubmit={saveBillingAutomation}>
         <label className="checkbox-pill">
           <input type="checkbox" checked={billingAutomation.tollspot_automatic_sync_enabled !== false} onChange={(event) => setBillingAutomation((current) => ({ ...current, tollspot_automatic_sync_enabled: event.target.checked }))} />
           Fetch TollSpot activity automatically
         </label>
-        <div className="automation-lock-note"><CheckCircle2 size={17}/><span><strong>Automatic toll charges are always on.</strong> Exact Rent Me CT matches become one rental charge; unmatched external records remain internal and are not shown.</span></div>
+        <div className="automation-lock-note"><CheckCircle2 size={17}/><span><strong>Staff confirmation required.</strong> Matching alone never posts a charge or uses package credit.</span></div>
         <label className="checkbox-pill">
           <input type="checkbox" checked={billingAutomation.automatic_deposit_release_enabled !== false} onChange={(event) => setBillingAutomation((current) => ({ ...current, automatic_deposit_release_enabled: event.target.checked }))} />
           Automatically refund clean-return deposits
@@ -10943,10 +10944,11 @@ function RentalChargeManager({ packages, depositAllocations = [], rental, charge
 
   function renderChargeRow(charge) {
     const providerToll = charge.charge_type === 'toll' && charge.source_type === 'tollspot';
-    const covered = providerToll && charge.status==='waived' && charge.description?.includes('package credit')
+    const creditDetails = providerToll && charge.description?.split(' • Toll $').at(1)
+    const covered = creditDetails && charge.status==='waived' && Number(charge.amount) === Number(creditDetails.split('package credit $')[1]?.split(',')[0])
     const importedLane = providerToll && charge.source_reference?.startsWith('ezpass-ny-');
     return <div className="extension-action-row manual-charge-row" key={charge.id}>
-      <div><span>{providerToll ? `Toll · ${charge.name}` : charge.name} • {covered ? 'Covered by toll package' : charge.payment_provider === 'deposit' ? 'Paid from deposit' : prettyStatus(charge.status)}</span><small>{prettyStatus(charge.charge_type)} • {money(charge.amount)}{Number(charge.tax_amount) > 0 ? ` + ${money(charge.tax_amount)} tax` : ''} • {money(charge.total_amount)} total · {money(chargeRemaining(charge))} remaining</small>{(charge.charge_type==='toll_package'||(providerToll&&charge.description?.includes('package credit')))&&<small>{charge.description}</small>}{providerToll && <small>{importedLane ? `E-ZPass NY · Lane ${charge.source_reference.slice('ezpass-ny-'.length)}` : `TollSpot${charge.source_reference ? ' · ' + charge.source_reference : ''}`}{charge.created_at && ` · Added ${formatEasternDateTime(charge.created_at)}`}</small>}{charge.last_admin_charge_error && <small className="form-error">Last card attempt: {charge.last_admin_charge_error}</small>}</div>
+      <div><span>{providerToll ? `Toll · ${charge.name}` : charge.name} • {covered ? 'Covered by toll package' : charge.payment_provider === 'deposit' ? 'Paid from deposit' : prettyStatus(charge.status)}</span><small>{prettyStatus(charge.charge_type)} • {money(charge.amount)}{Number(charge.tax_amount) > 0 ? ` + ${money(charge.tax_amount)} tax` : ''} • {money(covered ? 0 : charge.total_amount)} total · {money(chargeRemaining(charge))} remaining</small>{charge.charge_type==='toll_package'&&<small>{charge.description}</small>}{creditDetails&&<small>Toll ${creditDetails}</small>}{providerToll && <small>{importedLane ? `E-ZPass NY · Lane ${charge.source_reference.slice('ezpass-ny-'.length)}` : `TollSpot${charge.source_reference ? ' · ' + charge.source_reference : ''}`}{charge.created_at && ` · Added ${formatEasternDateTime(charge.created_at)}`}</small>}{charge.last_admin_charge_error && <small className="form-error">Last card attempt: {charge.last_admin_charge_error}</small>}</div>
       {renderChargeActions(charge)}
     </div>;
   }
@@ -10972,20 +10974,20 @@ function RentalChargeManager({ packages, depositAllocations = [], rental, charge
     {ledger && <TollBalance client={supabase} charges={charges} money={money}/>}
     {!ledger && recordExternalTollPayment && charges.some(charge => charge.charge_type === 'toll') && <div className="row-actions"><button type="button" className="approve" disabled={Boolean(collectionCharges || waivingId || externalCharge)} onClick={() => onReceivePayment ? onReceivePayment(collectible.filter(c => c.charge_type === 'toll').map(c => c.id)) : setExternalTollsOpen(true)}><Banknote size={15}/> Record toll payment</button></div>}
     {charges.length === 0 && <small>No booking-specific charges. Add one to email the billing link automatically, send it by text, or charge the saved card.</small>}
-    {ledger && <><label className="rental-ledger-charge-filter">Show charges<select value={chargeFilter} onChange={e => setChargeFilter(e.target.value)}><option value="outstanding">Outstanding</option><option value="paid">Paid / partially paid</option><option value="waived">Waived</option><option value="all">All history</option></select></label>{charges.filter(c => chargeFilter === 'all' || (chargeFilter === 'outstanding' ? chargeRemaining(c) > 0 : chargeFilter === 'paid' ? chargePaid(c) > 0 : c.status === 'waived')).sort((a,b) => Number(chargeRemaining(b) > 0) - Number(chargeRemaining(a) > 0) || String(b.created_at || '').localeCompare(String(a.created_at || ''))).map(renderChargeRow)}</>}
+    {ledger && <><label className="rental-ledger-charge-filter">Show charges<select value={chargeFilter} onChange={e => setChargeFilter(e.target.value)}><option value="outstanding">Outstanding</option><option value="paid">Paid / partially paid</option><option value="tolls">Tolls and packages</option><option value="waived">Waived</option><option value="all">All history</option></select></label>{charges.filter(c => chargeFilter === 'tolls' ? ['toll','toll_package'].includes(c.charge_type) : chargeFilter === 'all' || (chargeFilter === 'outstanding' ? chargeRemaining(c) > 0 : chargeFilter === 'paid' ? chargePaid(c) > 0 : c.status === 'waived')).sort((a,b) => Number(chargeRemaining(b) > 0) - Number(chargeRemaining(a) > 0) || String(b.created_at || '').localeCompare(String(a.created_at || ''))).map(renderChargeRow)}</>}
     {(!ledger && compact && charges.length > 0) && <details className="rental-charge-history" open={outstandingTotal > 0 || undefined}>
       <summary><span>Charge history</span><em>{charges.length} charge{charges.length === 1 ? '' : 's'}</em><ChevronDown size={15}/></summary>
       <div className="rental-charge-history-body">
-    {automaticCharges.length > 0 && <section className="automatic-charge-section" aria-label="Automatically calculated charges">
+    {automaticCharges.length > 0 && <section className="automatic-charge-section" aria-label="Tolls and late charges">
       <div className="automatic-charge-heading">
-        <div><CheckCircle2 size={17}/><span><strong>Automatically added</strong><small>No amount entry or duplicate Add charge step is needed.</small></span></div>
+        <div><CheckCircle2 size={17}/><span><strong>Posted charges</strong><small>Review charges before collecting payment.</small></span></div>
         {automaticCollectible.length > 0 && <div className="automatic-charge-totals">
           {automaticLateTotal > 0 && <span>Late return <strong>{money(automaticLateTotal)}</strong></span>}
           {automaticTollTotal > 0 && <span>Tolls <strong>{money(automaticTollTotal)}</strong></span>}
           <button type="button" className="approve automatic-charge-primary" disabled={Boolean(collectionCharges || waivingId)} onClick={() => setCollectionCharges(automaticCollectible)}><CreditCard size={16}/>{`Charge customer ${money(automaticCollectibleTotal)}`}</button>
         </div>}
       </div>
-      <ChargeScrollList className="automatic-charge-list" label="Automatic charges — scroll for more">
+      <ChargeScrollList className="automatic-charge-list" label="Tolls and late charges — scroll for more">
         {automaticCharges.map((charge) => <article className="automatic-charge-card" key={charge.id}>
           <div className="automatic-charge-fields">
             <label><span>Charge</span><input value={charge.name || ''} readOnly /></label>
@@ -10994,7 +10996,7 @@ function RentalChargeManager({ packages, depositAllocations = [], rental, charge
             <label><span>Total</span><input value={Number(charge.total_amount || 0).toFixed(2)} readOnly /></label>
           </div>
           <div className="automatic-charge-card-footer">
-            <small>{charge.description || (charge.source_type === 'tollspot' ? 'Exact TollSpot match added automatically.' : 'Late-return assessment added automatically.')}</small>
+            <small>{charge.description || (charge.source_type === 'tollspot' ? 'TollSpot charge posted to rental.' : 'Late-return assessment added automatically.')}</small>
             <span className={`workflow-badge ${charge.status === 'paid' ? 'success' : charge.status === 'waived' ? '' : 'warning'}`}>{charge.payment_provider === 'deposit' ? 'Paid from deposit' : prettyStatus(charge.status)}</span>
             {renderChargeActions(charge)}
           </div>
@@ -11005,16 +11007,16 @@ function RentalChargeManager({ packages, depositAllocations = [], rental, charge
       </div>
     </details>}
     {!ledger && !compact && <>
-      {automaticCharges.length > 0 && <section className="automatic-charge-section" aria-label="Automatically calculated charges">
+      {automaticCharges.length > 0 && <section className="automatic-charge-section" aria-label="Tolls and late charges">
         <div className="automatic-charge-heading">
-          <div><CheckCircle2 size={17}/><span><strong>Automatically added</strong><small>No amount entry or duplicate Add charge step is needed.</small></span></div>
+          <div><CheckCircle2 size={17}/><span><strong>Posted charges</strong><small>Review charges before collecting payment.</small></span></div>
           {automaticCollectible.length > 0 && <div className="automatic-charge-totals">
             {automaticLateTotal > 0 && <span>Late fees <strong>{money(automaticLateTotal)}</strong></span>}
             {automaticTollTotal > 0 && <span>Tolls <strong>{money(automaticTollTotal)}</strong></span>}
             <button type="button" className="approve automatic-charge-primary" disabled={Boolean(collectionCharges || waivingId)} onClick={() => setCollectionCharges(automaticCollectible)}><CreditCard size={16}/>{`Charge customer ${money(automaticCollectibleTotal)}`}</button>
           </div>}
         </div>
-        <ChargeScrollList className="automatic-charge-list" label="Automatic charges — scroll for more">
+        <ChargeScrollList className="automatic-charge-list" label="Tolls and late charges — scroll for more">
           {automaticCharges.map((charge) => <article className="automatic-charge-card" key={charge.id}>
             <div className="automatic-charge-fields">
               <label><span>Charge</span><input value={charge.name || ''} readOnly /></label>
@@ -11023,7 +11025,7 @@ function RentalChargeManager({ packages, depositAllocations = [], rental, charge
               <label><span>Total</span><input value={Number(charge.total_amount || 0).toFixed(2)} readOnly /></label>
             </div>
             <div className="automatic-charge-card-footer">
-              <small>{charge.description || (charge.source_type === 'tollspot' ? 'Exact TollSpot match added automatically.' : 'Late-return assessment added automatically.')}</small>
+              <small>{charge.description || (charge.source_type === 'tollspot' ? 'TollSpot charge posted to rental.' : 'Late-return assessment added automatically.')}</small>
               <span className={`workflow-badge ${charge.status === 'paid' ? 'success' : charge.status === 'waived' ? '' : 'warning'}`}>{charge.payment_provider === 'deposit' ? 'Paid from deposit' : prettyStatus(charge.status)}</span>
               {renderChargeActions(charge)}
             </div>
@@ -11044,7 +11046,7 @@ function RentalChargeManager({ packages, depositAllocations = [], rental, charge
         {planError ? <p className="form-error" role="alert">{planError}</p> : quote ? <>
           <header>{plan} toll package · {quote.days} rental {quote.days===1?'day':'days'}</header>
           <strong>{plan==='Daily' && `$9.99 × ${quote.days} = `}{money(price)} total</strong>
-          <small>After payment, matched tolls use this balance. Only excess tolls and one $9.99 fee per rental are added.</small>
+          <small>Paid credit applies when staff confirms a toll charge. Only excess tolls and one $9.99 fee per rental are added.</small>
         </> : !chargeError && 'Checking rental days and price…'}
       </section> : <>
       <label className="charge-name-field"><span>Charge</span><input value={form.name} onChange={(event) => setForm({ ...form, name: limitText(event.target.value, 120) })} placeholder="Toll, cleaning, child seat…" required /></label>
@@ -11953,7 +11955,7 @@ function buildRentalPaymentHistory(rental, rentalPayments = [], rentalCharges = 
     .map((charge) => {
       const provider = charge.payment_provider === 'deposit' ? 'deposit' : String(charge.payment_provider || '').toLowerCase() === 'stripe' ? 'stripe' : 'external';
       const chargeType = String(charge.charge_type || '').toLowerCase();
-      const automatic = ['late_return', 'tollspot'].includes(String(charge.source_type || '').toLowerCase());
+      const automatic = charge.source_type === 'late_return' || (charge.source_type === 'tollspot' && !charge.created_by);
       return {
         id: `charge-payment-${charge.id}`,
         amount: Number(charge.payment_amount_cents || 0) > 0
