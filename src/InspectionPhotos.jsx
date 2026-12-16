@@ -5,7 +5,7 @@ import './inspection-photos.css';
 
 const extensions = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif' };
 
-function InspectionPhotoDialog({ client, folder, title, names, initialName, page, onClose }) {
+function InspectionPhotoDialog({ client, bucketName = 'rental-inspections', folder, title, names, initialName, page, onClose }) {
   const dialog = useRef(null);
   const [index, setIndex] = useState(() => names.indexOf(initialName));
   const [image, setImage] = useState(null);
@@ -22,7 +22,7 @@ function InspectionPhotoDialog({ client, folder, title, names, initialName, page
     let active = true;
     async function load() {
       try {
-        const { data, error } = await client.storage.from('rental-inspections').createSignedUrl(folder + '/' + name, 120);
+        const { data, error } = await client.storage.from(bucketName).createSignedUrl(folder ? folder + '/' + name : name, 120);
         if (error) throw error;
         if (active) setImage({ name, url: data.signedUrl });
       } catch (e) {
@@ -31,7 +31,7 @@ function InspectionPhotoDialog({ client, folder, title, names, initialName, page
     }
     load();
     return () => { active = false; };
-  }, [client, folder, name, attempt]);
+  }, [client, bucketName, folder, name, attempt]);
 
   async function move(step) {
     if (page.loading) return;
@@ -148,22 +148,48 @@ function PhotoStage({ client, rentalId, staffName, stage }) {
   </section>;
 }
 
-export default function InspectionPhotos({ client, rentalId }) {
+function CustomerPickupReport({client,rentalId}) {
+  const [record,setRecord] = useState(null);
+  const [error,setError] = useState(false);
+  const [preview,setPreview] = useState('');
+  const [revision,refresh] = useState(0);
+  useEffect(()=>{
+    let active=true;
+    client.rpc('read_pickup_report',{p_rental:rentalId}).then(({data,error})=>{
+      if(active){setRecord(data);setError(Boolean(error));}
+    });
+    return ()=>{active=false;};
+  },[client,rentalId,revision]);
+  if(error)return <p role="alert">Customer inspection unavailable. <button type="button" onClick={()=>refresh(n=>n+1)}>Retry</button></p>;
+  if(!record?.report)return null;
+  const {photos,marks,signature,mileage,fuel,clear}=record.report;
+  return <section>
+    <h4>Customer pickup · {Object.keys(photos).length}/8 photos</h4>
+    {signature ? <p>Signed by {signature.name} · {new Date(signature.at).toLocaleString()} · {mileage} mi · Fuel {fuel}</p> : <p>Waiting for signature</p>}
+    {clear&&<p>No visible damage reported</p>}
+    {marks.map((m,i)=><p key={i}>{i+1}. {m.side} · {m.area} · {m.severity} · {m.note}</p>)}
+    {Object.entries(photos).map(([label,path])=><button key={label} type="button" onClick={()=>setPreview(path)}>{label}</button>)}
+    {preview&&<InspectionPhotoDialog client={client} bucketName="customer-pickup" folder="" title="Customer pickup" names={Object.values(photos)} initialName={preview} page={{more:false}} onClose={()=>setPreview('')}/>}
+  </section>;
+}
+
+export default function InspectionPhotos({ client, rentalId, children }) {
   const [open, setOpen] = useState(false);
   const [staffName, setStaffName] = useState('');
   const [error, setError] = useState('');
   useEffect(() => {
-    if (!open || staffName) return;
+    if (children || !open || staffName) return;
     setError('');
     let active = true;
     client.rpc('rental_operations_staff_name').then(({ data, error }) => {
       if (active) { setStaffName(data || ''); setError(error?.message || (data ? '' : 'Rental operations access required.')); }
     }, e => { if (active) setError(e.message); });
     return () => { active = false; };
-  }, [client, open, staffName]);
+  }, [children, client, open, staffName]);
   return <details className="rental-card-supplement" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>Vehicle inspection photos</summary>
     {open && error && <p role="alert">{error}</p>}
-    {open && !error && ['pickup', 'return'].map(stage => <PhotoStage key={rentalId + stage} {...{ client, rentalId, staffName, stage }}/>)}
+    {open && !children && staffName && <CustomerPickupReport key={rentalId} client={client} rentalId={rentalId}/>}
+    {open && !error && (children || ['pickup', 'return'].map(stage => <PhotoStage key={rentalId + stage} {...{ client, rentalId, staffName, stage }}/>))}
   </details>;
 }
