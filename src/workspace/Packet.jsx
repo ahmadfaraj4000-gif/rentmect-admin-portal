@@ -1,8 +1,10 @@
+import {createPortal} from 'react-dom'
+import {printableSnapshot} from '../lib/agreementCopy.js'
 import React,{useEffect,useRef,useState} from 'react'
 import {result,upload} from './Services.jsx'
 const eastern=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York'}).format(new Date())
 const when=v=>new Date(v).toLocaleString('en-US',{timeZone:'America/New_York'})
-export default function Packet({rental:r,client,tab,invoices}){
+export default function Packet({rental:r,client,tab,invoices,header}){
  const rid=r.id,aff=tab==='affidavit',vehicle=r.vehicles||{},profile=r.profiles||{}
  const [fields,fill]=useState({'Date prepared':eastern(),Renter:r.customer_name_snapshot||profile.full_name||'',Address:profile.address||'',
   Phone:r.customer_phone_snapshot||profile.phone||'',Vehicle:vehicle.name||'',Plate:vehicle.plate_number||'',VIN:vehicle.vin||'',
@@ -12,7 +14,7 @@ export default function Packet({rental:r,client,tab,invoices}){
  const [name,sign]=useState(''),[intent,accept]=useState(false),[error,warn]=useState(''),[url,view]=useState(''),[message,note]=useState('')
  const frame=useRef(null)
  useEffect(()=>()=>{if(url)URL.revokeObjectURL(url)},[url])
- useEffect(()=>{view('');warn('');accept(false);note('')},[tab])
+ useEffect(()=>{show(false);view('');warn('');accept(false);note('')},[tab])
  async function run(fn){
   if(busy)return
   lock(true);warn('');note('')
@@ -42,7 +44,7 @@ export default function Packet({rental:r,client,tab,invoices}){
   }
   if(!row.agreement_snapshot)throw Error('Signed snapshot unavailable.')
   const signature=/Drawn Signature Image:\s*(data:image\/png;base64,[A-Za-z0-9+/=]+)/.exec(row.agreement_snapshot)?.[1]
-  return pdf.textDocument(doc.label,row.agreement_snapshot.replace(/Drawn Signature Image:[^\n]*/g,''),signature)
+  return pdf.textDocument(doc.label,printableSnapshot(row.agreement_snapshot,row.signed_at||row.agreement_signed_at).replace(/Drawn Signature Image:[^\n]*/g,''),signature)
  }
  async function prepare(items,save=false){
   const pdf=await import('./packetPdf.js')
@@ -67,8 +69,10 @@ export default function Packet({rental:r,client,tab,invoices}){
  const valid=['Renter','Vehicle','Pickup','Return','Incident date and time','Facts'].every(k=>fields[k].trim())
  function select(ids){choose(ids);view('');accept(false)}
  const single=list.find(d=>selected.length===1&&selected.includes(d.id)&&!d.path)
- return <section className="rental-service" onKeyDown={e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT')e.preventDefault()}}>
-  {aff&&<div role="tabpanel" id="panel-affidavit" aria-labelledby="tab-affidavit">
+ const trigger=<button type="button" className="packet-trigger" aria-expanded={open} disabled={busy} onClick={()=>{accept(false);view('');open?show(false):run(load)}}>{open?'Hide document list':'Print all documents / sign copies'}</button>
+ return <>{header?createPortal(trigger,header):trigger}
+ <section hidden={!aff&&!open&&!busy&&!url&&!error} className="rental-service rs-packet"  onKeyDown={e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT')e.preventDefault()}}>
+  {aff&&!open&&<div role="tabpanel" id="panel-affidavit" aria-labelledby="tab-affidavit">
    <strong>Affidavit of Liability</strong><p>Verify the renter, vehicle and possession dates against the signed records. Check any issuing authority or notarization requirements before filing.</p>
    <div className="rs-grid">{Object.entries(fields).map(([k,v])=><label key={k}>{k}
     {React.createElement(k==='Facts'?'textarea':'input',{value:v,maxLength:k==='Facts'?4000:180,onChange:e=>{fill({...fields,[k]:e.target.value});view('');accept(false)}})}
@@ -76,19 +80,19 @@ export default function Packet({rental:r,client,tab,invoices}){
    {!valid&&<p>Complete renter, vehicle, pickup, return, incident date and facts to sign.</p>}
    <button type="button" className="secondary" disabled={busy} onClick={()=>run(()=>prepare([affidavit]))}>Preview affidavit</button>
   </div>}
-  <button type="button" disabled={busy} onClick={()=>open?show(false):run(load)}>{open?'Hide document list':'Print all documents / sign copies'}</button>
+
   {open&&<><p>Select the copies to include. For a countersignature, select one original agreement or invoice.</p>
    <button className="secondary" type="button" onClick={()=>select(list.map(d=>d.id))}>Select all</button>
    <button className="secondary" type="button" onClick={()=>select([])}>Clear</button>
-   {list.map(d=><label key={d.id}><input type="checkbox" checked={selected.includes(d.id)} onChange={e=>select(e.target.checked?[...selected,d.id]:selected.filter(x=>x!==d.id))}/>{d.label}</label>)}
+   {list.map(d=><label className="rs-choice" key={d.id}><input type="checkbox" checked={selected.includes(d.id)} onChange={e=>select(e.target.checked?[...selected,d.id]:selected.filter(x=>x!==d.id))}/>{d.label}</label>)}
    <button type="button" disabled={busy||!selected.length} onClick={()=>run(()=>prepare(list.filter(d=>selected.includes(d.id))))}>Prepare selected PDF ({selected.length})</button>
   </>}
-  {(aff||open&&single)&&<><label>Company representative · full name<input value={name} maxLength={120} onChange={e=>{sign(e.target.value);accept(false)}}/></label>
-   <label><input type="checkbox" checked={intent} onChange={e=>accept(e.target.checked)}/>I have reviewed the document and authorize my electronic signature.</label>
-   <button type="button" disabled={!ready||(aff&&!valid)} onClick={()=>run(()=>prepare([aff?affidavit:single],true))}>Sign and save {aff?'affidavit':single.kind}</button></>}
+  {((aff&&!open)||open&&single)&&<><label>Company representative · full name<input value={name} maxLength={120} onChange={e=>{sign(e.target.value);accept(false)}}/></label>
+   <label className="rs-consent"><input type="checkbox" checked={intent} onChange={e=>accept(e.target.checked)}/>I have reviewed the document and authorize my electronic signature.</label>
+   <button type="button" disabled={!ready||(!open&&!valid)} onClick={()=>run(()=>prepare([open?single:affidavit],true))}>Sign and save {open?single.kind:'affidavit'}</button></>}
   {busy&&<p role="status">Preparing documents…</p>}{error&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
   {url&&<div><iframe ref={frame} title="Document preview" src={url} width="100%" height="350"/>
    <button type="button" onClick={()=>frame.current.contentWindow.print()}>Print PDF</button>
    <a href={url} target="_blank" rel="noreferrer">Open PDF</a> · <a href={url} download={'rental-'+rid+'.pdf'}>Download</a></div>}
- </section>
+ </section></>
 }

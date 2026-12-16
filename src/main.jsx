@@ -1069,6 +1069,11 @@ function App() {
         scheduleDomainRefresh('snapshot');
         scheduleDomainRefresh('deposit-tasks');
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'rental_services' }, ({new:row})=>{
+        if(row?.kind!=='driver')return;
+        scheduleDomainRefresh('workflow',row.rental_id)
+        window.dispatchEvent(new CustomEvent('driver-review',{detail:row.rental_id}))
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'rental_documents' }, (payload) => scheduleDomainRefresh('workflow', payload.new?.rental_id || payload.old?.rental_id))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'rental_messages' }, (payload) => {
         refreshUnreadCount();
@@ -4079,7 +4084,7 @@ function App() {
 
   async function signAdminRentalAgreement(rental, signature) {
     if (!requireStaffPermission('rental.edit', 'sign rental agreements')) return false;
-    const snapshot = buildAdminAgreementSnapshot(rental, signature.name, signature.image, signature.method);
+    const snapshot = buildAdminAgreementSnapshot(rental, signature.name, signature.image, signature.method, signature.addendum);
     const hashBytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(snapshot));
     const agreementHash = [...new Uint8Array(hashBytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
     const { data, error } = await supabase.rpc('admin_sign_rental_agreement_in_office', {
@@ -5902,7 +5907,7 @@ function Rentals({ dismissDocumentsNotice, operationsStaff, closedOrder, setClos
           focusRestoredRental(r.id);
           if (focusRentalId === r.id && rentalFilter === destination) await manager.refresh();
           notify(saved ? `Rental restored to ${saved.label}.` : 'Rental restored to All Open. The original tab was not recorded.', 'success');
-        }} onRentalRemoved={async () => { manager.open(''); manager.invalidate(); await manager.refresh(); notify('Rental permanently deleted.', 'success'); }} operationsStaff={operationsStaff} key={r.id} initiallyExpanded={requestedAction?.id !== r.id} initialAction={requestedAction?.id === r.id ? requestedAction.action : null} onCloseDetails={() => manager.open('')} onOpenReviewedRentalArchive={onOpenReviewedRentalArchive} refreshing={manager.selectedId === r.id && (manager.detailLoading || Boolean(manager.detailError))} rental={r} reviewedDepositApplied={manager.retainedReviews?.[r.id]} showNeedsActionSummary={rentalFilter === 'needs_action'} rentalPayments={rentalPayments.filter((payment) => payment.rental_id === r.id)} updateRentalStatus={updateRentalStatus} updateRentalPaymentDeadline={updateRentalPaymentDeadline} restoreCancelledRental={restoreCancelledRental} completeRentalReturn={completeRentalReturn} releaseSecurityDeposit={releaseSecurityDeposit} refundRentalPayment={refundRentalPayment} adjustExternalRentalPayment={adjustExternalRentalPayment} externalPaymentActions={externalPaymentActions.filter((item) => item.rental_id === r.id)} rentalRefunds={rentalRefunds.filter((item) => item.rental_id === r.id)} recordLocalDepositRelease={recordLocalDepositRelease} depositAllocations={depositAllocations.filter((item) => item.holder_rental_id === r.id)} recordTestPayment={recordTestPayment} recordExtensionPayment={recordExtensionPayment} cancelApprovedExtension={cancelApprovedExtension} extensionRequests={extensionRequests} emergencyExceptions={emergencyExceptions.filter((item) => item.rental_id === r.id)} emergencyAuthorized={emergencyAuthorized} activateRentalWithEmergencyException={activateRentalWithEmergencyException} addEmergencyExceptionScope={addEmergencyExceptionScope} resolveEmergencyExceptionScope={resolveEmergencyExceptionScope} vehicles={vehicles} reports={reports} decideExtension={decideExtension} sendManualReminder={sendManualReminder} detailed rentalDocuments={documentsByRentalId[r.id] || []} allDocuments={documents} openDocument={openDocument} markDocument={markDocument} deleteDocument={deleteDocument} rentalCharges={rentalCharges.filter((charge) => charge.rental_id === r.id)} serviceFees={serviceFees} addRentalCharge={addRentalCharge} changeAdditionalCharge={changeAdditionalCharge} waiveRentalCharge={waiveRentalCharge} chargeRentalSavedCard={chargeRentalSavedCard} recordExternalRentalCharge={recordExternalRentalCharge} recordExternalTollPayment={recordExternalTollPayment} previewRentalAmendment={previewRentalAmendment} applyRentalAmendment={applyRentalAmendment} previewManualRentalDiscount={previewManualRentalDiscount} applyManualRentalDiscount={applyManualRentalDiscount} emailTemplates={emailTemplates} smsTemplates={smsTemplates} notify={notify} sendBookingCompletionLink={sendBookingCompletionLink} uploadAdminBookingDocument={uploadAdminBookingDocument} createAdminPaymentLink={createAdminPaymentLink} createManualStripePaymentLink={createManualStripePaymentLink} stepCompletions={rentalStepCompletions.filter((item) => item.rental_id === r.id)} completeAdminRentalStep={completeAdminRentalStep} signAdminRentalAgreement={signAdminRentalAgreement} />; })}</div>
+        }} onRentalRemoved={async () => { manager.open(''); manager.invalidate(); await manager.refresh(); notify('Rental permanently deleted.', 'success'); }} operationsStaff={operationsStaff} summary={row.card || {}} key={r.id} initiallyExpanded={requestedAction?.id !== r.id} initialAction={requestedAction?.id === r.id ? requestedAction.action : null} onCloseDetails={() => manager.open('')} onOpenReviewedRentalArchive={onOpenReviewedRentalArchive} refreshing={manager.selectedId === r.id && (manager.detailLoading || Boolean(manager.detailError))} rental={r} reviewedDepositApplied={manager.retainedReviews?.[r.id]} showNeedsActionSummary={rentalFilter === 'needs_action'} rentalPayments={rentalPayments.filter((payment) => payment.rental_id === r.id)} updateRentalStatus={updateRentalStatus} updateRentalPaymentDeadline={updateRentalPaymentDeadline} restoreCancelledRental={restoreCancelledRental} completeRentalReturn={completeRentalReturn} releaseSecurityDeposit={releaseSecurityDeposit} refundRentalPayment={refundRentalPayment} adjustExternalRentalPayment={adjustExternalRentalPayment} externalPaymentActions={externalPaymentActions.filter((item) => item.rental_id === r.id)} rentalRefunds={rentalRefunds.filter((item) => item.rental_id === r.id)} recordLocalDepositRelease={recordLocalDepositRelease} depositAllocations={depositAllocations.filter((item) => item.holder_rental_id === r.id)} recordTestPayment={recordTestPayment} recordExtensionPayment={recordExtensionPayment} cancelApprovedExtension={cancelApprovedExtension} extensionRequests={extensionRequests} emergencyExceptions={emergencyExceptions.filter((item) => item.rental_id === r.id)} emergencyAuthorized={emergencyAuthorized} activateRentalWithEmergencyException={activateRentalWithEmergencyException} addEmergencyExceptionScope={addEmergencyExceptionScope} resolveEmergencyExceptionScope={resolveEmergencyExceptionScope} vehicles={vehicles} reports={reports} decideExtension={decideExtension} sendManualReminder={sendManualReminder} detailed rentalDocuments={documentsByRentalId[r.id] || []} allDocuments={documents} openDocument={openDocument} markDocument={markDocument} deleteDocument={deleteDocument} rentalCharges={rentalCharges.filter((charge) => charge.rental_id === r.id)} serviceFees={serviceFees} addRentalCharge={addRentalCharge} changeAdditionalCharge={changeAdditionalCharge} waiveRentalCharge={waiveRentalCharge} chargeRentalSavedCard={chargeRentalSavedCard} recordExternalRentalCharge={recordExternalRentalCharge} recordExternalTollPayment={recordExternalTollPayment} previewRentalAmendment={previewRentalAmendment} applyRentalAmendment={applyRentalAmendment} previewManualRentalDiscount={previewManualRentalDiscount} applyManualRentalDiscount={applyManualRentalDiscount} emailTemplates={emailTemplates} smsTemplates={smsTemplates} notify={notify} sendBookingCompletionLink={sendBookingCompletionLink} uploadAdminBookingDocument={uploadAdminBookingDocument} createAdminPaymentLink={createAdminPaymentLink} createManualStripePaymentLink={createManualStripePaymentLink} stepCompletions={rentalStepCompletions.filter((item) => item.rental_id === r.id)} completeAdminRentalStep={completeAdminRentalStep} signAdminRentalAgreement={signAdminRentalAgreement} />; })}</div>
       {!['archive', 'deposit_review'].includes(rentalFilter) && (manager.serverRowCount ?? displayedRentals.length) < manager.total && <button type="button" className="secondary-btn rental-archive-load-more" disabled={manager.loading} onClick={() => { performanceTelemetry.intent('rental_list', 'load_more'); manager.setOffset(manager.offset + 25); }}>{manager.loading ? 'Loading…' : 'Load 25 more rentals'}</button>}
       {rentalFilter === 'archive' && displayedRentals.length < manager.total && <button type="button" className="secondary-btn rental-archive-load-more" disabled={manager.loading} onClick={() => { performanceTelemetry.intent('rental_archive', 'load_more'); manager.setOffset(manager.offset + 5); }}>Load 5 more archived rentals</button>}
       {rentalFilter === 'deposit_review' && (manager.serverRowCount ?? displayedRentals.length) < manager.total && <button type="button" className="secondary-btn rental-archive-load-more" disabled={manager.loading} onClick={() => { performanceTelemetry.intent('rental_list', 'load_more'); manager.setOffset(manager.offset + 10); }}>{manager.loading ? 'Loading…' : 'Load 10 more rentals'}</button>}
@@ -6965,7 +6970,7 @@ function Vehicles({ operationsStaff, vehicles, maintenanceSchedules = [], mainte
   const [selectedVehicleId, setSelectedVehicleId] = useState(vehicles[0]?.id || '');
   const [vehicleSearch, setVehicleSearch] = useState('');
   const [imageUploadBusy, setImageUploadBusy] = useState(false);
-  const [addVehicleOpen, setAddVehicleOpen] = useState(false);
+  const [addVehicleOpen, setAddVehicleOpen] = useState(()=>new URLSearchParams(window.location.search).get('addVehicle')==='1');
   const [vehicleActionBusy, setVehicleActionBusy] = useState({});
   const [vehicleStatusUndo, setVehicleStatusUndo] = useState({});
   const [transponderMappings, setTransponderMappings] = useState([]);
@@ -8608,6 +8613,10 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
   const depositReviewRequired = needsDepositReview(rental);
   const [depositSettlementOpen, setDepositSettlementOpen] = useState(false);
   const [detailsExpanded, setDetailsExpanded] = useState(initiallyExpanded);
+  const [updatedDrivers,changeDrivers]=useState(null)
+  useEffect(()=>{changeDrivers(null)},[summary.additional_drivers])
+  const cardDrivers=['completed','cancelled'].includes(rental.status)?[]:(updatedDrivers??summary.additional_drivers??[])
+  const pendingDrivers=cardDrivers.filter(d=>d.status==='pending').length
   const servicesEnabled = !RentalTools && !summaryOnly && !rental.merchant_id && !['completed','cancelled'].includes(rental.status);
   const rentalReviewEnabled = RentalTools && !rental.merchant_id && (!['completed', 'cancelled'].includes(rental.status) || depositReviewRequired);
   const [ledgerTab, setLedgerTab] = useState('payments');
@@ -8911,7 +8920,7 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
           <strong>{rental.vehicles?.name || 'Vehicle'} <span className={isMerchantRental ? 'rental-card-merchant-reference' : undefined}>#{rentalReference || 'Rental'}</span></strong>
           {rental.is_mock && <em>MOCK</em>}
         </div>
-        <span className="rental-card-customer">{customerName}</span>
+        <span className="rental-card-customer">{customerName}{cardDrivers.map((driver,i)=><span className="card-driver" key={i}> — {driver.name}{driver.status==='pending'&&<small>Pending review</small>}</span>)}</span>
         {isMerchantRental && <span className="rental-card-booking-source"><span>Booking source:</span><strong>Merchant</strong></span>}
         <span className="rental-card-schedule">{formatRentalDate(rental.pickup_date, rental.pickup_time)} <ArrowRight size={14}/> {formatRentalDate(rental.return_date, rental.return_time)} <small>{rentalDays} day{rentalDays === 1 ? '' : 's'}</small></span>
         <span className="rental-card-price-line">{money(rental.rental_total)} rental <i>•</i> {money(rental.security_deposit)} refundable deposit</span>
@@ -9051,7 +9060,7 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
 
         {operationsStaff && rental.status === 'completed' && <UndoReturn client={supabase} rental={rental} onComplete={onReturnUndone}/>}
         {operationsStaff && ['active','rented','overdue','return_initiated'].includes(rental.status) && <DrivingIncidents client={supabase} rentalId={rental.id} />}
-        {operationsStaff && <InspectionPhotos client={supabase} rentalId={rental.id}>
+        {operationsStaff && <InspectionPhotos client={supabase} rentalId={rental.id} rental={rental}>
           {rentalReviewEnabled && <RentalTools mode="inspection" />}
         </InspectionPhotos>}
         <details className="rental-card-supplement"><summary>Rental details</summary><section className="rental-card-section rental-card-details" aria-labelledby={`rental-details-${rental.id}`}>
@@ -9069,7 +9078,7 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
 
         </section></details>
 
-        <details className="rental-card-supplement"><summary>Insurance and Driver License Uploads · {documentsForDisplay.length} saved</summary><section className="rental-card-section rental-card-documents" aria-labelledby={`rental-documents-${rental.id}`}>
+        <details className="rental-card-supplement"><summary>Insurance and Driver License Uploads · {documentsForDisplay.length} saved{pendingDrivers>0?` · ${pendingDrivers} driver${pendingDrivers===1?"":"s"} pending review`:""}</summary><section className="rental-card-section rental-card-documents" aria-labelledby={`rental-documents-${rental.id}`}>
           <div className="rental-card-section-heading"><div><small>Files</small><h4 id={`rental-documents-${rental.id}`}>Insurance and Driver License Uploads</h4></div><span>{documentsForDisplay.length} saved</span></div>
           <DocumentMiniList
             documents={documentsForDisplay}
@@ -9081,7 +9090,7 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
               else setAdminStepScope(document.document_type);
             } : null}
           />
-          {servicesEnabled && <React.Suspense fallback={null}><Services key={rental.id} client={supabase} rental={rental} mode="drivers" admin/></React.Suspense>}
+          {servicesEnabled && <React.Suspense fallback={null}><Services key={rental.id} client={supabase} rental={rental} mode="drivers" admin onDrivers={changeDrivers} count={cardDrivers.length} pending={pendingDrivers}/></React.Suspense>}
           {rentalReviewEnabled && <RentalTools mode="drivers" />}
         </section></details>
       </div>
@@ -10134,6 +10143,7 @@ function EmergencyExceptionModal({ rental, checklist, defaultMileage, onCancel, 
 
 function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, canBypass, historyEnabled, invoicesEnabled, invoiceTemplateId, insuranceFiles = [], amountDue, onCancel, onUpload, onComplete, onSignAgreement, onOpenStripe, onRecordExternal, onBypass }) {
   const dialogRef = useDialogFocus(onCancel);
+  const [packetHeader,setPacketHeader]=useState(null)
   const [documentTab,setDocumentTab] = useState('agreements');
   const reviewDocuments = scope === 'agreement' && historyEnabled && RentalTools;
   const StepForm = reviewDocuments ? 'div' : 'form';
@@ -10213,8 +10223,24 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
     finally { setBusy(false); }
   }
   const [agreementReviewed, setAgreementReviewed] = useState(alreadySigned);
+  const [addendum,setAddendum]=useState({})
+  const [retryAddendum,reloadAddendum]=useState(0)
+  const needsDetails=scope==='agreement'&&!alreadySigned&&historyEnabled&&!RentalTools&&!addendum.loaded
+  useEffect(()=>{
+    if(scope!=='agreement'||alreadySigned||!historyEnabled||RentalTools)return
+    let active=true
+    const load=async()=>{
+      const [drivers,plan]=await Promise.all([
+        supabase.from('rental_services').select('details').eq('rental_id',rental.id).eq('kind','driver').eq('status','approved'),
+        supabase.rpc('rental_toll_plan',{rid:rental.id})])
+      if(drivers.error||plan.error)throw Error('Could not verify authorized drivers and tolls.')
+      if(active)setAddendum(old=>({...old,loaded:true,drivers:drivers.data.map(d=>({...d.details,status:'Approved'})),toll:plan.data?.name?plan.data.name+' · '+money(plan.data.amount):null}))
+    }
+    load().catch(e=>{if(active)setError(e.message)})
+    return ()=>{active=false}
+  },[scope,rental.id,alreadySigned,historyEnabled,retryAddendum])
   const displayedAgreement = alreadySigned ? rental.agreement_snapshot
-    : scope === 'agreement' ? buildAdminAgreementSnapshot(rental, '', '', 'pending') : '';
+    : scope === 'agreement' ? buildAdminAgreementSnapshot(rental, '', '', 'pending',addendum) : '';
   const stripeAmountValue = Number(stripeAmount || 0);
   const stripeBalanceAfter = Number.isFinite(stripeAmountValue)
     ? Math.max(0, Number(amountDue || 0) - stripeAmountValue)
@@ -10277,6 +10303,7 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
       return;
     }
     if (scope === 'agreement' && !alreadySigned) {
+      if(needsDetails)return setError('Wait for driver verification before signing.')
       if (!agreementReviewed) return setError('Scroll through the complete rental agreement before signing.');
       if (!agreementChecked) return setError('The customer must check “I Agree to the Terms.”');
       if (signatureName.trim().length < 2) return setError('Enter the customer’s full legal signature name.');
@@ -10291,7 +10318,7 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
         if (!uploaded) return;
       }
       const saved = scope === 'agreement'
-        ? await onSignAgreement?.({ name: signatureName.trim(), image: signatureImage, method: signatureMethod, note: note.trim() })
+        ? await onSignAgreement?.({ name: signatureName.trim(), image: signatureImage, method: signatureMethod, addendum, note: note.trim() })
         : await onComplete?.(note.trim(), scope === 'deposit' ? { disposition: depositDisposition } : { verified_in_person: true, uploaded_document: scope === 'insurance' ? insuranceItems.length > 0 : Boolean(file) });
       if (saved) { clearStepDraft(); onCancel(); }
     } finally {
@@ -10327,14 +10354,14 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
 
   return createPortal(<div className={`admin-modal-backdrop ${scope === 'agreement' ? 'agreement-step-backdrop' : ''}`} role="presentation">
     <StepForm ref={dialogRef} className={`admin-modal admin-step-modal ${scope === 'agreement' ? 'agreement-step-modal' : ''}`} role="dialog" aria-modal="true" aria-labelledby="admin-step-title" onSubmit={reviewDocuments ? undefined : documentTab !== 'agreements' ? event => event.preventDefault() : paperMode ? event => { event.preventDefault(); void savePaperAgreement(); } : completeStep}>
-      <header className="admin-modal-header"><CheckCircle2 size={21}/><div><small>Admin-assisted booking</small><strong id="admin-step-title">{scope === 'agreement' ? 'Documents' : complete ? `Review ${label}` : `Complete ${label}`}</strong><span>{rental.profiles?.full_name || rental.customer_name_snapshot} • every action is added to activity history</span></div><button type="button" className="admin-close-button" onClick={onCancel} disabled={busy || invoiceBusy} aria-label={`Close ${label} step`}><XCircle size={20}/></button></header>
+      <header className="admin-modal-header"><CheckCircle2 size={21}/><div><small>Admin-assisted booking</small><strong id="admin-step-title">{scope === 'agreement' ? 'Documents' : complete ? `Review ${label}` : `Complete ${label}`}</strong><span>{rental.profiles?.full_name || rental.customer_name_snapshot} • every action is added to activity history</span></div>{scope==="agreement"&&historyEnabled&&!RentalTools&&<aside className="packet-header" ref={setPacketHeader}/>}<button type="button" className="admin-close-button" onClick={onCancel} disabled={busy || invoiceBusy} aria-label={`Close ${label} step`}><XCircle size={20}/></button></header>
       {scope === 'agreement' && <div role="tablist" aria-label="Document type" className="document-tabs" onKeyDown={navigateDocuments}>
         {['agreements', ...(invoicesEnabled || reviewDocuments ? ['invoices'] : []), ...(historyEnabled ? ['affidavit'] : [])].map(tab =>
           <button type="button" role="tab" key={tab} value={tab} id={'tab-'+tab} aria-controls={'panel-'+tab}
             aria-selected={documentTab===tab} tabIndex={documentTab===tab ? 0 : -1} disabled={busy || invoiceBusy}
             onClick={()=>selectDocument(tab)}>{tab==='agreements' ? <FileSignature size={17}/> : <ReceiptText size={17}/>}{tab==='affidavit'?'Affidavit of Liability':prettyStatus(tab)}</button>)}
       </div>}
-      {!RentalTools && scope==='agreement' && historyEnabled && <React.Suspense fallback={<p>Loading document tools…</p>}><Packet key={rental.id} rental={rental} tab={documentTab} client={supabase} invoices={invoicesEnabled}/></React.Suspense>}
+      {!RentalTools && scope==='agreement' && historyEnabled && <React.Suspense fallback={<p>Loading document tools…</p>}><Packet header={packetHeader} key={rental.id} rental={rental} tab={documentTab} client={supabase} invoices={invoicesEnabled}/></React.Suspense>}
       {reviewDocuments && <div id={'panel-'+documentTab} role="tabpanel" aria-labelledby={'tab-'+documentTab}><RentalTools mode="documents" tab={{agreements:'Agreements',invoices:'Invoices',affidavit:'Affidavit of Liability'}[documentTab]}/></div>}
       {!reviewDocuments && scope === 'agreement' && invoicesEnabled && <div id="panel-invoices" role="tabpanel" aria-labelledby="tab-invoices" hidden={documentTab!=='invoices'}>
         {invoiceOpened && <InvoicePanel client={supabase} rental={rental} templateId={invoiceTemplateId} onBusy={setInvoiceBusy}/>}
@@ -10368,12 +10395,20 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
       {scope === 'agreement' && !paperMode && !paperSigned && <>
         <div className={`admin-agreement-review-status ${agreementReviewed ? 'complete' : ''}`} role="status" aria-live="polite">
           {alreadySigned
-            ? (displayedAgreement.startsWith('APPROVED EXTENSION ADDENDUM') ? 'The approved return appears in the extension addendum. The signature date is the original signing date.' : 'This is the exact signed agreement stored with this rental.')
+            ? (displayedAgreement.startsWith('APPROVED EXTENSION ADDENDUM') ? 'The approved return appears in the extension addendum. The signature date is the original signing date.' : 'Signed agreement copy. Repeated fields come from the original signed details.')
             : agreementReviewed
               ? 'Full agreement reviewed. The acknowledgment and signature fields are unlocked below.'
               : <><span>“I Agree to the Terms” remains disabled until you scroll through the agreement to the bottom.</span><button type="button" className="agreement-skip-button" onClick={skipAgreementToEnd}>Skip to bottom and unlock “I Agree”</button></>}
         </div>
-        <div ref={agreementScrollRef} className="admin-agreement-scroll-box" onScroll={trackAgreementReview} tabIndex="0" aria-label="Complete rental agreement">
+        {needsDetails&&<p role="status">Checking authorized drivers and tolls… {error&&<button type="button" onClick={()=>{setError('');reloadAddendum(n=>n+1)}}>Retry</button>}</p>}
+        {!alreadySigned&&historyEnabled&&<label>Out-of-state travel
+          <select value={addendum.travel||''} onChange={e=>{
+            setAddendum({...addendum,travel:e.target.value});setAgreementChecked(false);setAgreementReviewed(false);setSignatureImage('')
+            agreementScrollRef.current?.scrollTo(0,0)
+          }}>
+            <option value="">No decision recorded</option><option>Permitted</option><option>Prohibited</option>
+          </select></label>}
+        <div ref={agreementScrollRef} className="admin-agreement-scroll-box"  onScroll={trackAgreementReview} tabIndex="0" aria-label="Complete rental agreement">
           <div dangerouslySetInnerHTML={{__html: agreementMarkup(displayedAgreement, alreadySigned ? rental?.agreement_signed_at : null)}}/>
         </div>
         {!alreadySigned && <div className="admin-agreement-sign-box">
@@ -10394,12 +10429,12 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
         <button type="button" className="emergency-exception-action" disabled={busy} onClick={onBypass}><AlertTriangle size={15}/> Bypass only {label}</button>
       </div>}
       {emailStatus && <p role="status">{emailStatus}</p>}
-      <div className="modal-actions"><button type="button" onClick={onCancel} disabled={busy}>{alreadySigned ? 'Close' : 'Cancel'}</button>{scope === 'agreement' && !alreadySigned && <button type="button" className="secondary-btn" disabled={busy} onClick={() => {
+      <div className="modal-actions"><button type="button" onClick={onCancel} disabled={busy}>{alreadySigned ? 'Close' : 'Cancel'}</button>{scope === 'agreement' && !alreadySigned && <button type="button" className="secondary-btn" disabled={busy||needsDetails} onClick={() => {
         const preview = window.open('', '_blank');
         if (!preview) { setError('Allow pop-ups to print the agreement.'); return; }
         preview.opener = null;
         preview.document.open();
-        preview.document.write(unsignedPaperAgreement(buildAdminAgreementSnapshot(rental, "", "", "paper")));
+        preview.document.write(unsignedPaperAgreement(buildAdminAgreementSnapshot(rental, "", "", "paper",addendum)));
         preview.document.close();
         preview.focus();
         preview.print();
@@ -12984,7 +13019,7 @@ function buildOperationsQueue({ rentals, documents, messages, reports, extension
   return items.sort((a, b) => rank[a.severity] - rank[b.severity]);
 }
 
-function buildAdminAgreementSnapshot(rental, signatureName, signatureImage, signatureMethod) {
+function buildAdminAgreementSnapshot(rental, signatureName, signatureImage, signatureMethod, extra={}) {
   const profile = rental.profiles || {};
   const vehicle = rental.vehicles || {};
   const details = `
@@ -13005,7 +13040,7 @@ Vehicle: ${vehicle.name || 'Pending'}${rental?.contract_agreed_vehicle_value ? `
 Connecticut Tourism Surcharge: ${money(rental?.tourism_surcharge || 0)}
 Make: ${vehicle.brand || vehicle.make || 'Pending'}
 Model: ${vehicle.model || 'Pending'}
-Year: ${vehicle.year || 'Pending'}
+Year: ${vehicle.model_year || vehicle.year || 'Pending'}
 VIN: ${vehicle.vin || 'Pending'}
 License Plate: ${vehicle.plate_number || vehicle.license_plate || 'Pending'}
 
@@ -13018,7 +13053,7 @@ Promotion Discount: ${Number(rental.discount_amount || 0) > 0 ? `${money(rental.
 Manual Reservation Discount: ${Number(rental.manual_discount_amount || 0) > 0 ? `${manualDiscountDescriptor(rental)}; ${money(rental.manual_discount_amount)} rental-subtotal adjustment before recalculated tax` : 'Not applied'}
 Rental Total: ${rental.rental_total ? money(rental.rental_total) : 'Pending'}
 Tax Amount${taxRateSuffix(rental.contract_sales_tax_rate)}: ${rental.tax_amount != null ? money(rental.tax_amount) : 'Pending'}
-Security Deposit: ${rental.security_deposit ? money(rental.security_deposit) : vehicle.security_deposit ? money(vehicle.security_deposit) : 'Pending'}
+Security Deposit: ${rental.security_deposit != null ? money(rental.security_deposit) : vehicle.security_deposit ? money(vehicle.security_deposit) : 'Pending'}
 Mileage Policy: ${MILEAGE_POLICY}
 Cancellation Terms: ${CANCELLATION_TERMS}
 Signature Entry Method: ${signatureMethod || 'recorded'}
@@ -13028,8 +13063,7 @@ Drawn Signature Image: ${signatureImage || extractSignatureImage(rental.agreemen
 ------------------------------------------------------------
 `;
 
-  if (signatureMethod === "paper") return `${details}\n${AGREEMENT_TEXT}`;
-  return `${details}\n${fillAddendum(AGREEMENT_TEXT,details,rental,profile)}`;
+  return `${details}\n${fillAddendum(AGREEMENT_TEXT,details,rental,profile,{...extra,paper:signatureMethod==='paper'})}`;
 }
 
 function getRentalProgressSteps(rental, rentalDocuments = [], emergencyScopeSet = new Set(), completionScopeSet = new Set()) {

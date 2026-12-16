@@ -47,3 +47,22 @@
 
 .inspection-photo-canvas { position: relative; }
 .inspection-image-status { position: absolute; }
+button.inspection-launch{display:flex;align-items:center;justify-content:space-between;color:inherit;font:inherit;font-weight:700;min-height:54px;text-align:left;width:100%;cursor:pointer}
+.inspection-launch:after{content:"+";color:var(--ui-green);font-size:20px}
+dialog.vehicle-review{width:min(700px,calc(100vw - 24px));max-width:none;max-height:90dvh;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;border:0;border-radius:18px;padding:clamp(14px,3vw,26px);color:#1d372c;background:white;font:15px/1.4 system-ui;overflow-wrap:anywhere}
+.vehicle-review::backdrop{background:#10291fcc}
+.vehicle-review header,.vi-switch,.vi-editor>div,.vehicle-review footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.vehicle-review header{justify-content:space-between;margin-bottom:18px}
+.vehicle-review h3,.vehicle-review p{margin:6px 0}
+.vehicle-review button{min-height:42px;padding:8px 12px;background:#edf4ef;color:#15482f;border:0;border-radius:9px;font:600 14px system-ui;cursor:pointer}
+.vehicle-review button:disabled{opacity:.55}
+.vehicle-review .vi-switch{gap:6px}
+.vi-switch button{flex:1}
+.vi-switch button[aria-pressed=true],.vehicle-review .vi-save{color:white;background:#18583e}
+.vehicle-review .vi-map,.vehicle-review article,.vehicle-review footer{padding:14px 0 0;border-top:1px solid #d6e2da;margin-top:14px}
+.vehicle-review .diagram{width:100%;height:auto;display:block;background:#f6f9f7;border-radius:12px;margin:10px 0}
+.vi-map .diagram{cursor:crosshair}
+.vi-map label,.vi-editor{display:grid;gap:8px;margin:12px 0;font-weight:600}
+.vi-map select,.vi-map textarea{min-width:0;box-sizing:border-box;padding:10px;border:1px solid #c3d3ca;border-radius:9px;font:16px system-ui;background:white;color:inherit}
+.vi-map article button{margin-left:12px}
+.vehicle-review footer a{color:#15533b;font-weight:600}

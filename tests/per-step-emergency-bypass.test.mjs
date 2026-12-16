@@ -53,14 +53,14 @@ test('the in-office agreement uses the same canonical signed document as the cus
   assert.match(agreementSource, /rentmect-master-v2026-12-01-extensions/);
   assert.match(agreementSource, /MASTER VEHICLE RENTAL AGREEMENT/);
   assert.match(source, /import \{ AGREEMENT_TEXT, AGREEMENT_VERSION \} from '\.\/rentalAgreement'/);
-  assert.match(source, /return `\$\{details\}\\n\$\{AGREEMENT_TEXT\}`/);
+  assert.ok(source.includes("fillAddendum(AGREEMENT_TEXT,details,rental,profile,{...extra,paper:signatureMethod==='paper'})"));
   assert.match(source, /AUTO-FILLED RENTAL DETAILS/);
   assert.match(source, /admin-agreement-scroll-box/);
   assert.match(source, /I Agree to the Terms” remains disabled until you scroll through the agreement to the bottom/);
   assert.match(source, /Skip to bottom and unlock “I Agree”/);
   assert.match(source, /function skipAgreementToEnd/);
   assert.match(source, /reviewBox\.scrollTop = reviewBox\.scrollHeight/);
-  assert.match(source, /This is the exact signed agreement stored with this rental/);
+  assert.match(source, /Repeated fields come from the original signed details/);
   assert.match(source, /Download Agreement/);
   assert.doesNotMatch(source, /<iframe[^>]*rental agreement/);
   assert.doesNotMatch(source, /PUBLIC_AGREEMENT_URL/);
