@@ -55,7 +55,7 @@ export default function Services({client,rental,admin=false,mode,onDrivers,count
   {rows&&(toll?rows.name?<p>{rows.name} · {money(rows.amount)} · {rows.status}. See rental charges for payment.</p>:!rows.eligible?<p>Packages are available before pickup and checkout.</p>:<>
    <p>Pay as you go by default. Each package gives you its price in prepaid toll credit once paid. Excess tolls incur one $9.99 administration fee per rental.</p>
    <label>Package for {rows.days} booked days<select value={plan} onChange={e=>{pick(e.target.value);accept(false)}}>
-    <option value="">Pay as you go</option>{Object.entries(rows.prices).map(([k,v])=><option key={k} value={k}>{k} {k==='Daily'?'($9.99/day)':k==='Weekly'?'($24.99/started week)':''} · {money(v)}</option>)}
+    <option value="">Pay as you go</option>{Object.entries(rows.prices).filter(([key,v])=>v!=null&&(key!=='Weekly'||rows.days===7)).map(([k,v])=><option key={k} value={k}>{k} {k==='Daily'?'($9.99/day)':k==='Weekly'?'($39.99 for exactly 7 days)':''} · {money(v)}</option>)}
    </select></label>
    {plan&&<><label className="rs-consent"><input type="checkbox" checked={accepted} onChange={e=>accept(e.target.checked)}/>{admin?'Customer authorized':'I accept'} this charge and excess terms.</label>
    <button type="button" disabled={!accepted||busy} onClick={()=>run(buy)}>Add {money(rows.prices[plan])} to balance</button></>}

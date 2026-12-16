@@ -32,7 +32,7 @@ try{
  await page.route('**/fixture/**',async route=>{const request=route.request();reads.push({url:request.url(),body:request.postData()});let data=[];
  if(request.url().endsWith('/rpc/rental_toll_plan')){
    const args=JSON.parse(request.postData())
-   data={eligible:true,days,prices:{'Whole rental':99.99,Daily:days===7?69.93:99.90,Weekly:days===7?24.99:null}}
+   data={eligible:true,days,prices:{'Whole rental':99.99,Daily:days===7?69.93:99.90,Weekly:days===7?39.99:null}}
    if(args.choice){purchase=args;data.name=args.choice+' toll package'}
  }
  if(request.url().endsWith('/rpc/read_pickup_report'))data={assignment:'fixture',report:{photos:{Front:'rental-0/fixture/front.png'},marks:[],signature:{name:'Test Customer',at:'2026-11-14T12:00:00Z'},clear:true,mileage:1234,fuel:'Full'}}
@@ -96,7 +96,7 @@ try{
  await chargeDialog.getByText('$99.99 total',{exact:true}).waitFor()
  days=7
  await packages.selectOption('package:Weekly')
- await chargeDialog.getByText('$24.99 total',{exact:true}).waitFor()
+ await chargeDialog.getByText('$39.99 total',{exact:true}).waitFor()
  days=10
  await packages.selectOption('package:Daily')
  await chargeDialog.getByText('$9.99 × 10 = $99.90 total',{exact:true}).waitFor()
