@@ -6073,7 +6073,7 @@ function CustomerContactModal({ profile: initialProfile, rentals, emailTemplates
   const paymentLinkRequest = useRef(0);
   const createPaymentLinkRef = useRef(createPaymentLink);
   const [samplePickupLink,setSamplePickupLink] = useState('');
-  const canRequestPickup = sortedRentals.some(r => r.id === rentalId && r.user_id === profile.id && !r.merchant_id && r.agreement_signed && r.payment_status === 'paid' && ['approved','ready_for_pickup'].includes(r.status));
+  const canRequestPickup = sortedRentals.some(r => r.id === rentalId && r.user_id === profile.id && !r.merchant_id && r.agreement_signed && r.payment_status === 'paid' && ['document_review','approved','ready_for_pickup'].includes(r.status));
   const channelTemplates = channel === 'email' ? emailTemplates : smsTemplates.filter(t=>t.template_key !== 'manual_pickup_inspection' || (canRequestPickup && !charge && !extension && !paymentReceiptId && !createPaymentLink));
   const pickupRental = sortedRentals.find(r => r.id === rentalId && r.user_id === profile.id && r.reviewPickupAvailable);
   const pickupUrl = RentalTools && pickupRental ? window.location.origin + '/customer?pickupRental=' + encodeURIComponent(pickupRental.id) + '#pickup' : '';
