@@ -34,3 +34,7 @@ export async function affidavitPdf(reference,fields,name,signedAt){
  }
  throw Error('This affidavit exceeds two pages. Shorten the facts or use a separate supporting document.')
 }
+
+export function makeDocument(definition){
+ return pdfMake.createPdf(definition).getBuffer()
+}

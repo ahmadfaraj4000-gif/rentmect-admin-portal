@@ -10702,3 +10702,10 @@ input[type="radio"] {
  .manual-charge-dialog .manual-charge-actions{flex-direction:column-reverse}
 }
 .manual-charge-dialog .rental-charge-form select{padding-right:44px;background-image:linear-gradient(45deg,transparent 50%,#16563c 50%),linear-gradient(135deg,#16563c 50%,transparent 50%)!important;background-position:calc(100% - 21px) center,calc(100% - 15px) center!important;background-size:6px 6px!important;background-repeat:no-repeat!important;appearance:none}
+
+.document-controls .document-tabs:has(#tab-inspection){grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;border:none}
+.document-controls .document-tabs:has(#tab-inspection) [role=tab]{min-height:44px;border-radius:7px;white-space:normal;display:flex;align-items:center;justify-content:center;font-size:13px;line-height:1.25}
+.document-controls .document-tabs:has(#tab-inspection) [aria-selected=true]{background:#185c40;color:#fff;border-color:#185c40}
+.document-controls .document-tabs:has(#tab-inspection) svg{display:none}
+.inspection-document>strong{font-size:17px}
+.inspection-document article p{margin:3px 0;color:#466054}
