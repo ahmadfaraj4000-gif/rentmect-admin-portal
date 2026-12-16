@@ -10047,6 +10047,7 @@ function AdminBookingProcedure({ rental, checklist, bypassedScopes = new Set(), 
   </details>;
 }
 
+const AgreementHistory = React.lazy(() => import("./workspace/AgreementHistory.jsx"));
 const EMERGENCY_SCOPE_LABELS = {
   phone: 'Phone verification',
   identity: 'Identity verification',
@@ -10121,7 +10122,6 @@ function EmergencyExceptionModal({ rental, checklist, defaultMileage, onCancel, 
   </div>;
 }
 
-const AgreementHistory = React.lazy(() => import("./workspace/AgreementHistory.jsx"));
 function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, canBypass, historyEnabled, invoicesEnabled, invoiceTemplateId, insuranceFiles = [], amountDue, onCancel, onUpload, onComplete, onSignAgreement, onOpenStripe, onRecordExternal, onBypass }) {
   const dialogRef = useDialogFocus(onCancel);
   const [documentTab,setDocumentTab] = useState('agreements');
