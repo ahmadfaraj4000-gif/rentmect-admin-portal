@@ -11038,7 +11038,7 @@ function RentalChargeManager({ packages, depositAllocations = [], rental, charge
       {packages && <optgroup label="Toll packages">
         <option value="package:Whole rental">Whole rental toll package — $99.99</option>
         <option value="package:Daily">Daily toll package — $9.99/day</option>
-        <option value="package:Weekly">Weekly toll package — $24.99 · 7 days only</option>
+        <option value="package:Weekly">Weekly toll package — $39.99 · 7 days only</option>
       </optgroup>}<optgroup label="Rental agreement fees">{agreementTemplates.map((template) => <option key={template.id} value={template.id}>{template.name} — {template.pricingLabel || money(template.amount)}</option>)}</optgroup><optgroup label="Purchases">{purchaseTemplates.map((template) => <option key={template.id} value={template.id}>{template.name} — {template.pricingLabel}</option>)}</optgroup>{serviceFees.length > 0 && <optgroup label="Saved internal fees">{serviceFees.map((fee) => <option key={fee.id} value={`service:${fee.id}`}>{fee.name} — {money(fee.amount)}</option>)}</optgroup>}</select>{!plan&&<small>Fixed agreement fees fill automatically. Variable or actual-cost items require the documented amount.</small>}</label>
       {plan ? <section className="toll-credit-panel" aria-live="polite">
         {planError ? <p className="form-error" role="alert">{planError}</p> : quote ? <>
