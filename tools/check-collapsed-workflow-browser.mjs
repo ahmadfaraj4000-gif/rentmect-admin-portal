@@ -18,7 +18,7 @@ const rows=Array.from({length:25},(_,i)=>({id:'rental-'+i,user_id:'customer-'+i,
 window.detailReads=[];
 function App(){const[id,setId]=useState('');const full=rows.filter(r=>r.id===id).map(r=>({...r,...r.card.rental,profiles:{...r.card.rental.profiles,full_name:r.customer_name},vehicles:{name:r.vehicle_name}}));
 const manager={rows,selectedId:id,detailReady:!!id,counts:{},total:25,open:id=>{if(id)window.detailReads.push(id);setId(id)}};
-return <DraftOwnerContext.Provider value="synthetic-staff"><main className="admin-main" style={{padding:8,width:'100%',boxSizing:'border-box'}}><Rentals dismissDocumentsNotice={()=>{}} emailTemplates={[{id:"invoice",template_key:"manual_contact_invoice"}]} operationsStaff manager={manager} rentals={full} rentalFilter="all" search="" setSearch={()=>{}} setRentalFilter={()=>{}} documentsByRentalId={Object.fromEntries(rows.map(r=>[r.id,r.card.documents]))} documents={rows.flatMap(r=>r.card.documents)} vehicles={[]} reports={[]} extensionRequests={[]} notify={()=>{}}/></main></DraftOwnerContext.Provider>};createRoot(document.getElementById('root')).render(<App/>);`);
+return <DraftOwnerContext.Provider value="synthetic-staff"><main className="admin-main" style={{padding:8,width:'100%',boxSizing:'border-box'}}><Rentals addRentalCharge={async(id,charge)=>{window.added={id,charge};return true}} dismissDocumentsNotice={()=>{}} emailTemplates={[{id:"invoice",template_key:"manual_contact_invoice"}]} operationsStaff manager={manager} rentals={full} rentalFilter="all" search="" setSearch={()=>{}} setRentalFilter={()=>{}} documentsByRentalId={Object.fromEntries(rows.map(r=>[r.id,r.card.documents]))} documents={rows.flatMap(r=>r.card.documents)} vehicles={[]} reports={[]} extensionRequests={[]} notify={()=>{}}/></main></DraftOwnerContext.Provider>};createRoot(document.getElementById('root')).render(<App/>);`);
 const server=spawn(process.execPath,[root+'/node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','5204','--strictPort'],{env:{...process.env,VITE_SUPABASE_URL:'http://127.0.0.1:5204/fixture',VITE_SUPABASE_ANON_KEY:'synthetic-anon',VITE_FLEXIBLE_PAYMENTS:'true'},stdio:'ignore'});
 let browser;
 try{
@@ -51,6 +51,31 @@ try{
  assert.ok(!reads.some(r=>/rental_audit_events|rental_operations_staff_name|rental_driving_incidents|balance-preview|object.list/.test(r.url)),'hidden sections issued reads');
  await Promise.all([page.waitForResponse(response=>response.url().includes('rental_audit_events')),first.getByRole('tab',{name:'Activity'}).click()]);
  assert.equal(reads.filter(r=>r.url.includes('rental_audit_events')).length,1);
+ await first.getByRole('tab',{name:/Charges/i}).click()
+ const addCharge=first.getByRole('button',{name:'Add manual charge'})
+ await addCharge.click()
+ const chargeDialog=page.getByRole('dialog',{name:'Add manual charge'})
+ await chargeDialog.waitFor()
+ assert.equal(await first.locator('.rental-charge-form').count(),0)
+ assert.ok(await chargeDialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1))
+ await chargeDialog.screenshot({path:'/tmp/charge-dialog-'+width+'.png'})
+ await chargeDialog.getByPlaceholder('Toll, cleaning, child seat…').fill('Fixture charge')
+ await page.keyboard.press('Escape')
+ await page.getByRole('button',{name:'Keep editing'}).click()
+ assert.equal(await chargeDialog.getByPlaceholder('Toll, cleaning, child seat…').inputValue(),'Fixture charge')
+ await chargeDialog.getByRole('button',{name:'Cancel',exact:true}).click()
+ await page.getByRole('button',{name:'Discard charge'}).click()
+ await chargeDialog.waitFor({state:'hidden'})
+ await addCharge.click()
+ await chargeDialog.getByPlaceholder('Toll, cleaning, child seat…').fill('Fixture charge')
+ const chargeAmount=chargeDialog.locator('.charge-amount-field input')
+ await chargeAmount.click()
+ await chargeAmount.pressSequentially('1234')
+ assert.equal(await chargeAmount.inputValue(),'12.34')
+ await chargeDialog.getByRole('button',{name:'Apply charge to this rental'}).click()
+ await chargeDialog.waitFor({state:'hidden'})
+ assert.deepEqual(await page.evaluate(()=>window.added),{id:'rental-0',charge:{name:'Fixture charge',chargeType:'toll',amount:'12.34',description:'',taxable:true}})
+ await addCharge.waitFor()
  await first.getByRole('button',{name:/Insurance and Driver License Uploads/}).click()
  const uploads=page.getByRole('dialog',{name:'Insurance and Driver License Uploads'})
  await uploads.waitFor()

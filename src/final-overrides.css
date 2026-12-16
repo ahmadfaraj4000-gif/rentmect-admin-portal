@@ -10686,3 +10686,19 @@ input[type="radio"] {
  .document-controls .agreement-footer:has(button:nth-child(3):last-child){grid-template-columns:1fr 1fr}
  .document-controls .agreement-footer button:first-child{grid-column:1/-1;order:3}
 }
+
+.admin-modal.manual-charge-dialog{width:min(760px,calc(100vw - 24px))!important}
+.manual-charge-dialog .rental-charge-form.portal-form{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:18px!important;padding:0!important;margin:0!important;border:0!important;background:white!important}
+.manual-charge-dialog .rental-charge-form>*{min-width:0;grid-column:1/-1}
+.manual-charge-dialog .rental-charge-form :is(.charge-type-field,.charge-amount-field){grid-column:auto}
+.manual-charge-dialog .rental-charge-form label{display:grid;gap:7px;font-weight:650;color:#193b2e}
+.manual-charge-dialog .rental-charge-form label.checkbox-row{display:flex!important;align-items:center;gap:10px}
+.manual-charge-dialog .rental-charge-form :is(input:not([type=checkbox]),select){box-sizing:border-box;min-width:0;max-width:100%;width:100%;min-height:44px;padding:10px 12px;background-color:white;border:1px solid #bbd1c4;border-radius:8px;font:400 16px system-ui;color:#182f24}
+.manual-charge-dialog .rental-charge-form input[type=checkbox]{width:19px;height:19px;margin:0;accent-color:#155638}
+.manual-charge-dialog .manual-charge-actions{display:flex;justify-content:flex-end;gap:12px;flex-wrap:wrap;padding-top:16px;border-top:1px solid #d9e7de}
+.manual-charge-dialog .manual-charge-actions .approve{background:#155638;color:white}
+@media(max-width:540px){
+ .manual-charge-dialog .rental-charge-form.portal-form{grid-template-columns:minmax(0,1fr)!important;gap:12px!important}
+ .manual-charge-dialog .manual-charge-actions{flex-direction:column-reverse}
+}
+.manual-charge-dialog .rental-charge-form select{padding-right:44px;background-image:linear-gradient(45deg,transparent 50%,#16563c 50%),linear-gradient(135deg,#16563c 50%,transparent 50%)!important;background-position:calc(100% - 21px) center,calc(100% - 15px) center!important;background-size:6px 6px!important;background-repeat:no-repeat!important;appearance:none}

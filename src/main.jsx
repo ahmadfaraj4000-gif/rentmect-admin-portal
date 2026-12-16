@@ -10766,6 +10766,20 @@ function ChargeCustomerModal({ rental, allocations, charges, onCancel, onCollect
   </form></div>;
 }
 
+function ManualChargeDialog({rental,close,saving,children}) {
+  const ref=useDialogFocus(close)
+  const customer=rental.profiles?.full_name || rental.customer_name_snapshot || 'Customer'
+  const reservation=rental.reservation_number || String(rental.id).slice(0,6).toUpperCase()
+  return createPortal(<div className="admin-modal-backdrop" role="presentation">
+    <div ref={ref} role="dialog" aria-modal="true" aria-label="Add manual charge" className="admin-modal rental-files manual-charge-dialog">
+      <header><div><small>{customer} · {rental.vehicles?.name} #{reservation}</small><h3>Add manual charge</h3></div>
+        <button type="button" className="secondary-btn" disabled={saving} onClick={close}>Close</button>
+      </header>
+      {children}
+    </div>
+  </div>,document.body)
+}
+
 function RentalChargeManager({ depositAllocations = [], rental, charges = [], serviceFees = [], addRentalCharge, changeAdditionalCharge, waiveRentalCharge, chargeRentalSavedCard, recordExternalRentalCharge, recordExternalTollPayment, sendPaymentLink, notify, compact = false, ledger = false, onReceivePayment }) {
   const [chargeAction, setChargeAction] = useState(null);
   const [chargeFilter, setChargeFilter] = useState('outstanding');
@@ -10811,22 +10825,35 @@ function RentalChargeManager({ depositAllocations = [], rental, charges = [], se
     setForm({ ...form, chargeType });
   }
 
+  const [chargeError,setChargeError]=useState('')
+  async function closeManualCharge(){
+    if(saving)return
+    if((form.name||form.description||form.amount!==''||form.chargeType!=='toll'||!form.taxable)&&
+        !await confirmAction('Discard this unsaved charge?','Discard charge'))return
+    cancelManualCharge()
+  }
+
   function cancelManualCharge() {
     if (saving) return;
+    setChargeError('');
     setForm({ name: '', chargeType: 'toll', amount: '', taxable: true, description: '' });
     setOpen(false);
   }
 
   async function submit(event) {
     event.preventDefault();
-    if (!form.name.trim() || Number(form.amount) <= 0) return;
-    setSaving(true);
-    const saved = await addRentalCharge?.(rental.id, { ...form, name: form.name.trim(), description: form.description.trim() });
-    setSaving(false);
-    if (saved) {
+    if(saving)return
+    if(!form.name.trim()||!(Number(form.amount)>=0.5))return setChargeError('Enter a charge name and an amount of at least $0.50.')
+    setChargeError('')
+    setSaving(true)
+    try {
+      const saved = await addRentalCharge?.(rental.id, { ...form, name: form.name.trim(), description: form.description.trim() });
+      if(!saved)return setChargeError('The charge was not saved. Check the details and your permissions.')
       setForm({ name: '', chargeType: 'toll', amount: '', taxable: true, description: '' });
       setOpen(false);
-    }
+    } catch {
+      setChargeError('Could not confirm the charge. Check the charge list before trying again.')
+    } finally { setSaving(false) }
   }
 
   const [collectionCharges, setCollectionCharges] = useState(null);
@@ -10894,7 +10921,7 @@ function RentalChargeManager({ depositAllocations = [], rental, charges = [], se
         }
         return true;
       }} />, document.body)}
-    <div className="rental-charge-heading"><div><strong>Rental charges</strong><small>Late fees, tolls and manual charges</small></div><button type="button" disabled={saving} aria-expanded={open} aria-controls={`manual-charge-${rental.id}`} onClick={() => open ? cancelManualCharge() : setOpen(true)}>{open ? <X size={14}/> : <Plus size={14}/>} {open ? 'Cancel charge' : 'Add manual charge'}</button></div>
+    <div className="rental-charge-heading"><div><strong>Rental charges</strong><small>Late fees, tolls and manual charges</small></div><button type="button" disabled={saving} aria-haspopup="dialog" onClick={() => setOpen(true)}><Plus size={14}/> Add manual charge</button></div>
     <div className={`rental-charge-balance ${outstandingTotal > 0 ? 'due' : 'clear'}`}>
       <div><span><strong>Additional charges: {outstandingTotal > 0 ? `${money(outstandingTotal)} outstanding` : paidTotal > 0 ? 'Paid in full' : 'No balance due'}</strong></span>
       <small>{money(paidTotal + outstandingTotal)} charged · {money(paidTotal)} paid · {money(outstandingTotal)} outstanding</small></div>
@@ -10963,16 +10990,17 @@ function RentalChargeManager({ depositAllocations = [], rental, charges = [], se
       </section>}
       {otherCharges.length > 0 && <ChargeScrollList className="manual-charge-list" visibleRows={1} label="Manual charge history — scroll for more">{otherCharges.map(renderChargeRow)}</ChargeScrollList>}
     </>}
-    {open && <form id={`manual-charge-${rental.id}`} className="portal-form rental-charge-form" onSubmit={submit} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelManualCharge(); } }}>
-      <div className="manual-charge-heading"><strong>Manual rental charge</strong><small>Choose an agreement fee or enter a custom charge.</small></div>
+    {open && <ManualChargeDialog rental={rental} saving={saving} close={closeManualCharge}>
+    <form id={`manual-charge-${rental.id}`} className="portal-form rental-charge-form" onSubmit={submit} aria-busy={saving}>
       <label className="full-field internal-fee-template-field"><span>Quick charge / Rental agreement fee</span><select defaultValue="" onChange={(event) => chooseInternalTemplate(event.target.value)}><option value="">Choose an agreement charge…</option><optgroup label="Rental agreement fees">{agreementTemplates.map((template) => <option key={template.id} value={template.id}>{template.name} — {template.pricingLabel || money(template.amount)}</option>)}</optgroup><optgroup label="Purchases">{purchaseTemplates.map((template) => <option key={template.id} value={template.id}>{template.name} — {template.pricingLabel}</option>)}</optgroup>{serviceFees.length > 0 && <optgroup label="Saved internal fees">{serviceFees.map((fee) => <option key={fee.id} value={`service:${fee.id}`}>{fee.name} — {money(fee.amount)}</option>)}</optgroup>}</select><small>Fixed agreement fees fill automatically. Variable or actual-cost items require the documented amount.</small></label>
       <label className="charge-name-field"><span>Charge</span><input value={form.name} onChange={(event) => setForm({ ...form, name: limitText(event.target.value, 120) })} placeholder="Toll, cleaning, child seat…" required /></label>
       <label className="charge-type-field"><span>Type</span><select value={form.chargeType} onChange={(event) => chooseChargeType(event.target.value)}>{!standardChargeTypes.has(form.chargeType) && <option value={form.chargeType}>{prettyStatus(form.chargeType)}</option>}<option value="toll">Toll</option><option value="add_on">Add-on</option><option value="cleaning">Cleaning</option><option value="late_fee">Late fee — fixed $25</option><option value="late_rental_day">Late day — whole rental day</option><option value="damage">Damage</option><option value="other">Other</option></select></label>
       <label className="charge-amount-field"><span>Amount</span><MoneyInput type="number" min="0.50" step="0.01" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} required /></label>
       <label className="charge-description-field"><span>Description</span><input value={form.description} onChange={(event) => setForm({ ...form, description: limitText(event.target.value, 300) })} /></label>
       <label className="checkbox-row"><input type="checkbox" checked={form.taxable} onChange={(event) => setForm({ ...form, taxable: event.target.checked })}/> Apply CT sales tax</label>
-      <div className="manual-charge-actions"><button type="button" disabled={saving} onClick={cancelManualCharge}>Cancel</button><button type="submit" className="approve" disabled={saving}>{saving ? 'Adding…' : 'Apply charge to this rental'}</button></div>
-    </form>}
+      {chargeError&&<p className="form-error full-field" role="alert">{chargeError}</p>}
+      <div className="manual-charge-actions"><button type="button" disabled={saving} onClick={closeManualCharge}>Cancel</button><button type="submit" className="approve" disabled={saving}>{saving ? 'Adding…' : 'Apply charge to this rental'}</button></div>
+    </form></ManualChargeDialog>}
     {externalCharge && <ChargeExternalPaymentModal rental={rental} charge={externalCharge} onCancel={() => setExternalCharge(null)} onConfirm={async (payment) => {
       const recorded = await recordExternalRentalCharge?.(externalCharge, payment);
       if (recorded) setExternalCharge(null);
