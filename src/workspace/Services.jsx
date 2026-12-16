@@ -41,7 +41,7 @@ export default function Services({client,rental,admin=false,mode,onDrivers,count
   if(Object.keys(fields).some(k=>!String(draft[k]||'').trim()))throw Error('Complete all fields and attach both documents.')
   const d={...draft}
   for(const k of ['licenseFile','insuranceFile'])d[k]=await upload(client,rid,'driver',draft[k])
-  await result(client.rpc('save_rental_service',{rid,item:'driver',d}))
+  await result(admin?client.rpc('staff_add_driver',{rid,d}):client.rpc('save_rental_service',{rid,item:'driver',d}))
   edit({});await load()
  }
  async function buy(){
@@ -60,7 +60,7 @@ export default function Services({client,rental,admin=false,mode,onDrivers,count
    {plan&&<><label className="rs-consent"><input type="checkbox" checked={accepted} onChange={e=>accept(e.target.checked)}/>{admin?'Customer authorized':'I accept'} this charge and excess terms.</label>
    <button type="button" disabled={!accepted||busy} onClick={()=>run(buy)}>Add {money(rows.prices[plan])} to balance</button></>}
   </>:<>
-   <p>{admin?'Review both documents and verify coverage before approving a driver. Approval applies to this rental only.':'Only approved drivers may drive. Upload a license and proof of coverage for each person.'}</p>
+   <p>{admin?'Check license, eligibility and coverage before adding a driver. Drivers you add are approved for this rental. Customer submissions still need review.':'Only approved drivers may drive. Upload a license and proof of coverage for each person.'}</p>
    {rows.map(({id,details:d,status,actor})=><article key={id}><strong>{d.name} · {status}</strong>
     {admin&&<><p>{actor===rental.user_id?"Submitted by customer":"Added by staff"}<br/>{d.phone} · Born {d.birth}<br/>{d.state} {d.license} · Expires {d.expiry}<br/>Policy {d.policy}</p>
     {['licenseFile','insuranceFile'].map(k=><button type="button" key={k} className="secondary" onClick={()=>run(async()=>{
@@ -75,7 +75,7 @@ export default function Services({client,rental,admin=false,mode,onDrivers,count
    {rows.filter(d=>d.status!=='rejected').length<2&&<details key={rows.length}><summary>Add a driver</summary>
     <div className="rs-grid">{Object.entries(fields).map(([k,label])=><label key={k}>{label}
      <input type={k.endsWith('File')?'file':['birth','expiry'].includes(k)?'date':k==='phone'?'tel':'text'} maxLength={120} accept="image/png,image/jpeg,image/webp,application/pdf" onChange={e=>edit({...draft,[k]:k.endsWith('File')?e.target.files[0]:e.target.value})}/>
-    </label>)}</div><button disabled={busy} type="button" onClick={()=>run(add)}>Submit driver for review</button></details>}
+    </label>)}</div><button disabled={busy} type="button" onClick={()=>run(add)}>{admin?'Add driver':'Submit driver for review'}</button></details>}
   </>)}
   </div>
  )

@@ -18,7 +18,7 @@ const rows=Array.from({length:25},(_,i)=>({id:'rental-'+i,user_id:'customer-'+i,
 window.detailReads=[];
 function App(){const[id,setId]=useState('');const full=rows.filter(r=>r.id===id).map(r=>({...r,...r.card.rental,profiles:{...r.card.rental.profiles,full_name:r.customer_name},vehicles:{name:r.vehicle_name}}));
 const manager={rows,selectedId:id,detailReady:!!id,counts:{},total:25,open:id=>{if(id)window.detailReads.push(id);setId(id)}};
-return <DraftOwnerContext.Provider value="synthetic-staff"><main className="admin-main" style={{padding:8,width:'100%',boxSizing:'border-box'}}><Rentals dismissDocumentsNotice={()=>{}} emailTemplates={[{id:"invoice",template_key:"manual_contact_invoice"}]} operationsStaff manager={manager} rentals={full} rentalFilter="all" search="" setSearch={()=>{}} setRentalFilter={()=>{}} documentsByRentalId={Object.fromEntries(rows.map(r=>[r.id,r.card.documents]))} documents={rows.flatMap(r=>r.card.documents)} vehicles={[]} reports={[]} extensionRequests={[]} notify={()=>{}}/></main></DraftOwnerContext.Provider>};createRoot(document.getElementById('root')).render(<App/>);`);
+return <DraftOwnerContext.Provider value="synthetic-staff"><main className="admin-main" style={{padding:8,width:'100%',boxSizing:'border-box'}}><Rentals addRentalCharge={async(id,charge)=>{window.added={id,charge};return true}} dismissDocumentsNotice={()=>{}} emailTemplates={[{id:"invoice",template_key:"manual_contact_invoice"}]} operationsStaff manager={manager} rentals={full} rentalFilter="all" search="" setSearch={()=>{}} setRentalFilter={()=>{}} documentsByRentalId={Object.fromEntries(rows.map(r=>[r.id,r.card.documents]))} documents={rows.flatMap(r=>r.card.documents)} vehicles={[]} reports={[]} extensionRequests={[]} notify={()=>{}}/></main></DraftOwnerContext.Provider>};createRoot(document.getElementById('root')).render(<App/>);`);
 const server=spawn(process.execPath,[root+'/node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','5204','--strictPort'],{env:{...process.env,VITE_SUPABASE_URL:'http://127.0.0.1:5204/fixture',VITE_SUPABASE_ANON_KEY:'synthetic-anon',VITE_FLEXIBLE_PAYMENTS:'true'},stdio:'ignore'});
 let browser;
 try{
@@ -51,6 +51,31 @@ try{
  assert.ok(!reads.some(r=>/rental_audit_events|rental_operations_staff_name|rental_driving_incidents|balance-preview|object.list/.test(r.url)),'hidden sections issued reads');
  await Promise.all([page.waitForResponse(response=>response.url().includes('rental_audit_events')),first.getByRole('tab',{name:'Activity'}).click()]);
  assert.equal(reads.filter(r=>r.url.includes('rental_audit_events')).length,1);
+ await first.getByRole('tab',{name:/Charges/i}).click()
+ const addCharge=first.getByRole('button',{name:'Add manual charge'})
+ await addCharge.click()
+ const chargeDialog=page.getByRole('dialog',{name:'Add manual charge'})
+ await chargeDialog.waitFor()
+ assert.equal(await first.locator('.rental-charge-form').count(),0)
+ assert.ok(await chargeDialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1))
+ await chargeDialog.screenshot({path:'/tmp/charge-dialog-'+width+'.png'})
+ await chargeDialog.getByPlaceholder('Toll, cleaning, child seat…').fill('Fixture charge')
+ await page.keyboard.press('Escape')
+ await page.getByRole('button',{name:'Keep editing'}).click()
+ assert.equal(await chargeDialog.getByPlaceholder('Toll, cleaning, child seat…').inputValue(),'Fixture charge')
+ await chargeDialog.getByRole('button',{name:'Cancel',exact:true}).click()
+ await page.getByRole('button',{name:'Discard charge'}).click()
+ await chargeDialog.waitFor({state:'hidden'})
+ await addCharge.click()
+ await chargeDialog.getByPlaceholder('Toll, cleaning, child seat…').fill('Fixture charge')
+ const chargeAmount=chargeDialog.locator('.charge-amount-field input')
+ await chargeAmount.click()
+ await chargeAmount.pressSequentially('1234')
+ assert.equal(await chargeAmount.inputValue(),'12.34')
+ await chargeDialog.getByRole('button',{name:'Apply charge to this rental'}).click()
+ await chargeDialog.waitFor({state:'hidden'})
+ assert.deepEqual(await page.evaluate(()=>window.added),{id:'rental-0',charge:{name:'Fixture charge',chargeType:'toll',amount:'12.34',description:'',taxable:true}})
+ await addCharge.waitFor()
  await first.getByRole('button',{name:/Insurance and Driver License Uploads/}).click()
  const uploads=page.getByRole('dialog',{name:'Insurance and Driver License Uploads'})
  await uploads.waitFor()
@@ -60,6 +85,8 @@ try{
  const drivers=page.getByRole('dialog',{name:'Additional drivers'})
  await drivers.getByText('Add a driver',{exact:true}).click()
  await drivers.getByLabel('Full legal name').waitFor()
+ await drivers.getByRole('button',{name:'Add driver',exact:true}).waitFor()
+ assert.equal(await drivers.getByText('Submit driver for review').count(),0)
  assert.ok(await drivers.evaluate(d=>d.scrollWidth<=d.clientWidth+1))
  await drivers.screenshot({path:'/tmp/driver-popup-'+width+'.png'})
  await page.keyboard.press('Escape')
@@ -97,13 +124,16 @@ try{
  assert.ok(await page.locator('.document-workspace').evaluate(d=>d.scrollWidth<=d.clientWidth+1))
  await page.getByRole('dialog').screenshot({path:'/tmp/rentme-documents-dialog-'+width+'.png'});
  await affidavit.click();
- await page.getByRole('button',{name:'Preview affidavit'}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Preview affidavit'}).count(),0)
  await page.locator('.admin-modal-header').getByRole('button',{name:'Print all documents / sign copies'}).waitFor();
- const consent=page.locator('.rs-consent')
+ const consent=page.locator('.rs-consent').filter({hasText:'authorize my electronic signature'})
  assert.ok(await consent.evaluate(label=>parseFloat(getComputedStyle(label).gap)>=10))
- await page.getByRole('button',{name:'Preview affidavit'}).click()
+ await page.locator('.document-proof canvas').waitFor({state:'visible'})
+ const initialUrl=await page.getByRole('link',{name:'Download',exact:true}).getAttribute('href')
+ await page.getByLabel('Notice or case number').fill('CT-1234')
  const proof=page.locator('.document-proof canvas')
  await proof.waitFor({state:'visible',timeout:15000})
+ assert.notEqual(await page.getByRole('link',{name:'Download',exact:true}).getAttribute('href'),initialUrl)
  assert.ok(await proof.evaluate(c=>c.width>600&&c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(v=>v<100)))
  await page.getByRole('dialog').screenshot({path:'/tmp/aff-layout-'+width+'.png'})
  await page.locator('.document-proof').screenshot({path:'/tmp/affidavit-'+width+'.png'})

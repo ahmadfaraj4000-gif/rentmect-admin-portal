@@ -180,7 +180,7 @@ function CustomerPickupReport({client,rentalId}) {
 // Diagram coordinates in percent for part selection without a pointer.
 const anchors={
  Exterior:[[10,50],[20,50],[32,50],[52,50],[71,50],[82,50],[91,50],[41,76],[61,76],[41,23],[61,23],[23,15],[31,12]],
- Interior:[[20,48],[26,68],[41,65],[41,33],[39,49],[70,48],[55,66],[57,33],[57,17]]
+ Interior:[[20,48],[26,68],[41,65],[41,33],[39,49],[70,48],[55,66],[57,33],[88,42]]
 }
 function VehicleInspection({client,rentalId,rental,children,close}){
   const dialog=useRef(null)

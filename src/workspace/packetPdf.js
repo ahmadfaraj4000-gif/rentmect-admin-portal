@@ -1,6 +1,6 @@
 import {PDFDocument} from 'pdf-lib'
-import pdfMake from 'pdfmake/build/pdfmake'
-import fonts from 'pdfmake/build/vfs_fonts'
+import pdfMake from 'pdfmake/build/pdfmake.js'
+import fonts from 'pdfmake/build/vfs_fonts.js'
 pdfMake.addVirtualFileSystem(fonts)
 
 export async function textDocument(title,body,signature){
@@ -24,4 +24,13 @@ export async function scan(blob){
  const canvas=document.createElement('canvas')
  canvas.width=img.width;canvas.height=img.height;canvas.getContext('2d').drawImage(img,0,0)
  return pdfMake.createPdf({pageSize:'LETTER',content:[{image:canvas.toDataURL(),fit:[530,710]}]}).getBuffer()
+}
+
+export async function affidavitPdf(reference,fields,name,signedAt){
+ const {affidavitDefinition}=await import('./affidavit.js')
+ for(const compact of [false,true]){
+  const bytes=await pdfMake.createPdf(affidavitDefinition(reference,fields,name,signedAt,compact)).getBuffer()
+  if((await PDFDocument.load(bytes)).getPageCount()<=2)return bytes
+ }
+ throw Error('This affidavit exceeds two pages. Shorten the facts or use a separate supporting document.')
 }
