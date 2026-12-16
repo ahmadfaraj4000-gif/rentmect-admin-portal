@@ -60,6 +60,8 @@ try{
  const drivers=page.getByRole('dialog',{name:'Additional drivers'})
  await drivers.getByText('Add a driver',{exact:true}).click()
  await drivers.getByLabel('Full legal name').waitFor()
+ await drivers.getByRole('button',{name:'Add driver',exact:true}).waitFor()
+ assert.equal(await drivers.getByText('Submit driver for review').count(),0)
  assert.ok(await drivers.evaluate(d=>d.scrollWidth<=d.clientWidth+1))
  await drivers.screenshot({path:'/tmp/driver-popup-'+width+'.png'})
  await page.keyboard.press('Escape')
@@ -97,13 +99,16 @@ try{
  assert.ok(await page.locator('.document-workspace').evaluate(d=>d.scrollWidth<=d.clientWidth+1))
  await page.getByRole('dialog').screenshot({path:'/tmp/rentme-documents-dialog-'+width+'.png'});
  await affidavit.click();
- await page.getByRole('button',{name:'Preview affidavit'}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Preview affidavit'}).count(),0)
  await page.locator('.admin-modal-header').getByRole('button',{name:'Print all documents / sign copies'}).waitFor();
- const consent=page.locator('.rs-consent')
+ const consent=page.locator('.rs-consent').filter({hasText:'authorize my electronic signature'})
  assert.ok(await consent.evaluate(label=>parseFloat(getComputedStyle(label).gap)>=10))
- await page.getByRole('button',{name:'Preview affidavit'}).click()
+ await page.locator('.document-proof canvas').waitFor({state:'visible'})
+ const initialUrl=await page.getByRole('link',{name:'Download',exact:true}).getAttribute('href')
+ await page.getByLabel('Notice or case number').fill('CT-1234')
  const proof=page.locator('.document-proof canvas')
  await proof.waitFor({state:'visible',timeout:15000})
+ assert.notEqual(await page.getByRole('link',{name:'Download',exact:true}).getAttribute('href'),initialUrl)
  assert.ok(await proof.evaluate(c=>c.width>600&&c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(v=>v<100)))
  await page.getByRole('dialog').screenshot({path:'/tmp/aff-layout-'+width+'.png'})
  await page.locator('.document-proof').screenshot({path:'/tmp/affidavit-'+width+'.png'})

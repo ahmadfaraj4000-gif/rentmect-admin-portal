@@ -1,7 +1,7 @@
 import {createPortal} from 'react-dom'
 import React,{useEffect,useRef,useState} from 'react'
 
-export default function DocumentPreview({file,rentalId,host,primaryAction,filename,tools}){
+export default function DocumentPreview({live=false,file,rentalId,host,primaryAction,filename,tools}){
  const [url,link]=useState(''),[doc,loaded]=useState(null),[page,go]=useState(1)
  const [error,warn]=useState(''),[printing,printBusy]=useState(false),[ready,painted]=useState(false)
  const [zoomed,zoom]=useState(false)
@@ -10,7 +10,7 @@ export default function DocumentPreview({file,rentalId,host,primaryAction,filena
   const href=URL.createObjectURL(file)
   let task,active=true
   link(href);zoom(false);loaded(null);go(1);warn('');painted(false)
-  preview.current.scrollIntoView({block:'nearest'})
+  if(!live)preview.current.scrollIntoView({block:'nearest'})
   async function open(){
    const [pdf,worker,data]=await Promise.all([
     import('pdfjs-dist/legacy/build/pdf.mjs'),
@@ -40,7 +40,7 @@ export default function DocumentPreview({file,rentalId,host,primaryAction,filena
    await render.promise
    if(active){
     painted(true)
-    if(!host||!primaryAction)preview.current.scrollIntoView({block:'start'})
+    if(!live&&(!host||!primaryAction))preview.current.scrollIntoView({block:'start'})
    }
   }
   draw().catch(()=>{if(active)warn('This page could not be displayed. Open the PDF below.')})

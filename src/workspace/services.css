@@ -31,3 +31,9 @@ details.rental-service[open]>summary:after,.rental-service details[open]>summary
 .proof-actions button{margin:0}
 .proof-actions a{font-weight:600;color:#155638;text-underline-offset:3px}
 .document-proof .proof-sheet{max-width:100%;overflow:auto;max-height:68dvh;overscroll-behavior-x:contain}
+
+.rs-packet .aff-record{border-block:1px solid #c8dacf;padding:8px 0;margin:12px 0}
+.rs-packet .aff-record summary{color:#145c3e;cursor:pointer;font-weight:700}
+.rs-packet .aff-wide{grid-column:1/-1}
+.rs-packet #panel-affidavit input{width:100%;box-sizing:border-box;min-width:0}
+@media(max-width:540px){.document-controls .rs-packet #panel-affidavit .rs-grid{grid-template-columns:minmax(0,1fr)}}

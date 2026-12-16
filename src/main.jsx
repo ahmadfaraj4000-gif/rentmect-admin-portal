@@ -9224,7 +9224,7 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
           return saved;
         }}
       />}
-      {adminStepScope && <AdminStepCompletionModal rate={rentalRate(rental,rentalAccount,extensionRequests)} historyEnabled={(!['completed','cancelled'].includes(rental.status) || depositReviewRequired) && !rental.merchant_id}
+      {adminStepScope && <AdminStepCompletionModal assignments={rentalAccount?.vehicle_assignments} rate={rentalRate(rental,rentalAccount,extensionRequests)} historyEnabled={(!['completed','cancelled'].includes(rental.status) || depositReviewRequired) && !rental.merchant_id}
         rental={rental}
         amountDue={rentalBalanceDue || invoiceBalanceDue}
         scope={adminStepScope}
@@ -10158,7 +10158,7 @@ function EmergencyExceptionModal({ rental, checklist, defaultMileage, onCancel, 
   </div>;
 }
 
-function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, canBypass, rate, historyEnabled, invoicesEnabled, invoiceTemplateId, insuranceFiles = [], amountDue, onCancel, onUpload, onComplete, onSignAgreement, onOpenStripe, onRecordExternal, onBypass }) {
+function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, canBypass, rate, assignments, historyEnabled, invoicesEnabled, invoiceTemplateId, insuranceFiles = [], amountDue, onCancel, onUpload, onComplete, onSignAgreement, onOpenStripe, onRecordExternal, onBypass }) {
   async function closeDocuments(){
     if(!busy&&!invoiceBusy&&(!fields.draft||await confirmAction('Discard unsaved agreement fields?')))onCancel()
   }
@@ -10419,7 +10419,7 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
             onClick={()=>selectDocument(tab)}>{tab==='agreements' ? <FileSignature size={17}/> : <ReceiptText size={17}/>}{tab==='affidavit'?'Affidavit of Liability':prettyStatus(tab)}</button>)}
       </div>}
       {split&&<div className="proof-tools" ref={setProofTools}/>}
-      {!RentalTools && scope==='agreement' && historyEnabled && <React.Suspense fallback={<p>Loading document tools…</p>}><Packet editing={editing} completedCopy={alreadySigned?displayedAgreement:null} tools={proofTools} previewHost={previewHost} onOpen={setPacketOpen} header={packetHeader} key={rental.id} rental={rental} tab={documentTab} client={supabase} invoices={invoicesEnabled}/></React.Suspense>}
+      {!RentalTools && scope==='agreement' && historyEnabled && <React.Suspense fallback={<p>Loading document tools…</p>}><Packet incidentTime={easternDateTimeInputToIso} assignments={assignments} answers={fields.record?.answers} editing={editing} completedCopy={alreadySigned?displayedAgreement:null} tools={proofTools} previewHost={previewHost} onOpen={setPacketOpen} header={packetHeader} key={rental.id} rental={rental} tab={documentTab} client={supabase} invoices={invoicesEnabled}/></React.Suspense>}
       {reviewDocuments && <div id={'panel-'+documentTab} role="tabpanel" aria-labelledby={'tab-'+documentTab}><RentalTools mode="documents" tab={{agreements:'Agreements',invoices:'Invoices',affidavit:'Affidavit of Liability'}[documentTab]}/></div>}
       {!reviewDocuments && scope === 'agreement' && invoicesEnabled && <div id="panel-invoices" role="tabpanel" aria-labelledby="tab-invoices" hidden={packetOpen||documentTab!=='invoices'}>
         {invoiceOpened && <InvoicePanel split={split} previewHost={documentTab==='invoices'&&!packetOpen?previewHost:null} client={supabase} rental={rental} templateId={invoiceTemplateId} onBusy={setInvoiceBusy}/>}
@@ -10514,7 +10514,7 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
         {documentTab==='agreements'&&!paperSigned&&!paperMode&&!packetOpen&&<div ref={agreementScrollRef} className="admin-agreement-scroll-box"  onScroll={trackAgreementReview} tabIndex="0" aria-label="Complete rental agreement">
           {editing?<AgreementEditor source={rawAgreement} options={options} fields={fields} busy={busy}/>:<div dangerouslySetInnerHTML={{__html: agreementMarkup(displayedAgreement, alreadySigned ? rental?.agreement_signed_at : null)}}/>}
         </div>}
-        <p className="empty-proof">{packetOpen?'Select documents and prepare the PDF to see it here.':documentTab==='affidavit'?'Choose Preview affidavit to review the draft here.':documentTab==='invoices'?'Invoice preview':'Open the signed scan to view the paper agreement.'}</p>
+        <p className="empty-proof">{packetOpen?'Select documents and prepare the PDF to see it here.':documentTab==='affidavit'?'Preparing the affidavit…':documentTab==='invoices'?'Invoice preview':'Open the signed scan to view the paper agreement.'}</p>
       </aside>}
     </StepForm>
   </div>, globalThis.document.body);
