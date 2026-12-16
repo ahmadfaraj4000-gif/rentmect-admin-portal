@@ -27,8 +27,14 @@ try{
  for(const width of [1440,390]){
  const page=await browser.newPage({viewport:{width,height:900}}),errors=[],reads=[];
  page.on('pageerror',e=>errors.push(e.message));
+ let days=10, purchase=null
  let revision={signed:true,signedAt:'2026-11-13T12:00:00Z',key:'fixture',revision:0,actor:'Admin',answers:{}}
  await page.route('**/fixture/**',async route=>{const request=route.request();reads.push({url:request.url(),body:request.postData()});let data=[];
+ if(request.url().endsWith('/rpc/rental_toll_plan')){
+   const args=JSON.parse(request.postData())
+   data={eligible:true,days,prices:{'Whole rental':99.99,Daily:days===7?69.93:99.90,Weekly:days===7?24.99:null}}
+   if(args.choice){purchase=args;data.name=args.choice+' toll package'}
+ }
  if(request.url().endsWith('/rpc/read_pickup_report'))data={assignment:'fixture',report:{photos:{Front:'rental-0/fixture/front.png'},marks:[],signature:{name:'Test Customer',at:'2026-11-14T12:00:00Z'},clear:true,mileage:1234,fuel:'Full'}}
  if(request.url().includes('/object/list/rental-inspections'))data=[{name:'Staff-sample.png',created_at:'2026-11-14T12:00:00Z'}]
  if(request.url().includes('/object/')&&request.url().includes('.png'))return route.fulfill({status:200,contentType:'image/png',body:await readFile(root+'/src/assets/logo.png')})
@@ -80,6 +86,25 @@ try{
  await chargeDialog.waitFor({state:'hidden'})
  assert.deepEqual(await page.evaluate(()=>window.added),{id:'rental-0',charge:{name:'Fixture charge',chargeType:'toll',amount:'12.34',description:'',taxable:true}})
  await addCharge.waitFor()
+ await addCharge.click()
+ const packages=chargeDialog.locator('.internal-fee-template-field select')
+ const apply=chargeDialog.getByRole('button',{name:'Apply charge to this rental'})
+ await packages.selectOption('package:Weekly')
+ await chargeDialog.getByText(/Weekly requires exactly 7/).waitFor()
+ assert.ok(await apply.isDisabled())
+ await packages.selectOption('package:Whole rental')
+ await chargeDialog.getByText('$99.99 total',{exact:true}).waitFor()
+ days=7
+ await packages.selectOption('package:Weekly')
+ await chargeDialog.getByText('$24.99 total',{exact:true}).waitFor()
+ days=10
+ await packages.selectOption('package:Daily')
+ await chargeDialog.getByText('$9.99 × 10 = $99.90 total',{exact:true}).waitFor()
+ assert.ok(await chargeDialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1))
+ await chargeDialog.screenshot({path:'/tmp/toll-plan-'+width+'.png'})
+ await apply.click()
+ await chargeDialog.waitFor({state:'hidden'})
+ assert.deepEqual(purchase,{rid:'rental-0',choice:'Daily',expected:99.9})
  await first.getByRole('button',{name:/Insurance and Driver License Uploads/}).click()
  const uploads=page.getByRole('dialog',{name:'Insurance and Driver License Uploads'})
  await uploads.waitFor()
