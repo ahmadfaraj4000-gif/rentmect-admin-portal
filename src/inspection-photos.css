@@ -48,8 +48,8 @@
 .inspection-photo-canvas { position: relative; }
 .inspection-image-status { position: absolute; }
 button.inspection-launch{display:flex;align-items:center;justify-content:space-between;color:inherit;font:inherit;font-weight:700;min-height:54px;text-align:left;width:100%;cursor:pointer}
-.inspection-launch:after{content:"+";color:var(--ui-green);font-size:20px}
-dialog.vehicle-review{width:min(700px,calc(100vw - 24px));max-width:none;max-height:90dvh;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;border:0;border-radius:18px;padding:clamp(14px,3vw,26px);color:#1d372c;background:white;font:15px/1.4 system-ui;overflow-wrap:anywhere}
+
+dialog.vehicle-review{width:min(1560px,calc(100vw - 24px));max-width:none;max-height:90dvh;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;border:0;border-radius:18px;padding:clamp(14px,3vw,26px);color:#1d372c;background:white;font:15px/1.4 system-ui;overflow-wrap:anywhere}
 .vehicle-review::backdrop{background:#10291fcc}
 .vehicle-review header,.vi-switch,.vi-editor>div,.vehicle-review footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .vehicle-review header{justify-content:space-between;margin-bottom:18px}

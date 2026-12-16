@@ -18,14 +18,14 @@
   list-style:none; cursor:pointer; font-weight:700; min-height:28px;
 }
 .rental-card-supplement > summary::-webkit-details-marker { display:none; }
-.rental-card-supplement > summary::after {
+.inspection-launch::after, .rental-card-supplement > summary::after {
   content:""; flex:0 0 16px; height:16px; color:var(--ui-green);
   background:linear-gradient(currentColor,currentColor) center / 12px 2px no-repeat,
              linear-gradient(currentColor,currentColor) center / 2px 12px no-repeat;
 }
 .rental-card-supplement[open] > summary::after { background-size:12px 2px,0 0; }
 @media (forced-colors: active) {
-  .rental-card-supplement > summary::after { forced-color-adjust:none; color:ButtonText; }
+  .inspection-launch::after, .rental-card-supplement > summary::after { forced-color-adjust:none; color:ButtonText; }
 }
 .rental-card-supplement > .rental-card-section { border:0!important; padding:12px 0 0!important; box-shadow:none!important; }
 .rental-card-compact-summary { display:grid; grid-template-columns:1fr auto; gap:10px; margin:0 0 16px; font-variant-numeric:tabular-nums; }

@@ -1,3 +1,6 @@
+import {AgreementEditor,useAgreementFields} from './AgreementFields.jsx'
+import {bookingRate,fieldCopy} from './lib/fieldCopy.js'
+import {confirmAction} from './confirmAction.js'
 const Packet = React.lazy(()=>import('./workspace/Packet.jsx'));
 const Services = React.lazy(()=>import('./workspace/Services.jsx'));
 import { RentalTools } from './workspace/entry.js';
@@ -3719,7 +3722,7 @@ function App() {
   }
   async function deleteDocument(document) {
   if (!requireStaffPermission('rental.edit', 'delete rental documents')) return false;
-  const confirmed = window.confirm(document.document_type === 'agreement' ? 'Delete this signed scan? If it completes Agreement, the step will reopen.' : `Delete ${docLabel(document.document_type)} upload?`);
+  const confirmed = await confirmAction(document.document_type === 'agreement' ? 'Delete this signed scan? If it completes Agreement, the step will reopen.' : `Delete ${docLabel(document.document_type)} upload?`, "Delete", "Cancel");
   if (!confirmed) return;
 
   let path = document.file_path || document.storage_path || document.path;
@@ -8664,14 +8667,14 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
   }, [initialAction, summaryOnly]);
   const activityRefreshKey = `${rental.updated_at || ''}|${rentalCharges.map((item) => `${item.id}:${item.status}:${item.updated_at || ''}`).join(',')}|${extensionRequests.filter((item) => item.rental_id === rental.id).map((item) => `${item.id}:${item.status}:${item.updated_at || ''}`).join(',')}`;
   useEffect(() => {
-    if (!detailsExpanded && !swapOpen) return undefined;
+    if (!detailsExpanded && !swapOpen && adminStepScope!=='agreement') return undefined;
     let active = true;
     setRentalAccount(null);
     supabase.rpc('get_rental_account', { p_rental_id: rental.id }).then(({ data, error }) => {
       if (active) setRentalAccount(error ? null : data);
     });
     return () => { active = false; };
-  }, [rental.id, activityRefreshKey, detailsExpanded, swapOpen]);
+  }, [rental.id, activityRefreshKey, detailsExpanded, swapOpen, adminStepScope==='agreement']);
   const readActivity = useCallback(async (offset, limit, signal) => {
     const { data, error } = await supabase.from('rental_audit_events').select('id,event_type,event_payload,actor_id,user_id,created_at')
       .eq('rental_id', rental.id).order('created_at', { ascending: false }).order('id').range(offset, offset + limit - 1).abortSignal(signal);
@@ -9067,6 +9070,7 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
         <details className="rental-card-supplement"><summary>Rental details</summary><section className="rental-card-section rental-card-details" aria-labelledby={`rental-details-${rental.id}`}>
           <div className="rental-card-section-heading"><div><small>Operations</small><h4 id={`rental-details-${rental.id}`}>Rental Details</h4></div></div>
           <dl>
+            <dt>Daily rate</dt><dd>{bookingRate(rentalAccount?.pricing_periods)||"Not recorded"}</dd>
             <dt>Pickup</dt><dd>{returnMileageContext(rental).baseline != null ? `Recorded · ${formatMiles(returnMileageContext(rental).baseline)}` : 'Not recorded for this vehicle'}</dd>
             <dt>Return</dt><dd>{rental.ending_mileage != null ? `Recorded · ${formatMiles(rental.ending_mileage)}` : 'Not recorded'}</dd>
             <dt>Miles driven</dt><dd>{rental.miles_driven != null || (rental.starting_mileage != null && rental.ending_mileage != null) ? formatMiles(rental.mileage_history_complete === false ? null : (rental.miles_driven ?? calculateMilesDriven(rental.starting_mileage, rental.ending_mileage))) : 'Not recorded'}</dd>
@@ -9220,7 +9224,7 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
           return saved;
         }}
       />}
-      {adminStepScope && <AdminStepCompletionModal historyEnabled={(!['completed','cancelled'].includes(rental.status) || depositReviewRequired) && !rental.merchant_id}
+      {adminStepScope && <AdminStepCompletionModal rate={bookingRate(rentalAccount?.pricing_periods)} historyEnabled={(!['completed','cancelled'].includes(rental.status) || depositReviewRequired) && !rental.merchant_id}
         rental={rental}
         amountDue={rentalBalanceDue || invoiceBalanceDue}
         scope={adminStepScope}
@@ -10154,8 +10158,11 @@ function EmergencyExceptionModal({ rental, checklist, defaultMileage, onCancel, 
   </div>;
 }
 
-function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, canBypass, historyEnabled, invoicesEnabled, invoiceTemplateId, insuranceFiles = [], amountDue, onCancel, onUpload, onComplete, onSignAgreement, onOpenStripe, onRecordExternal, onBypass }) {
-  const dialogRef = useDialogFocus(onCancel);
+function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, canBypass, rate, historyEnabled, invoicesEnabled, invoiceTemplateId, insuranceFiles = [], amountDue, onCancel, onUpload, onComplete, onSignAgreement, onOpenStripe, onRecordExternal, onBypass }) {
+  async function closeDocuments(){
+    if(!busy&&!invoiceBusy&&(!fields.draft||await confirmAction('Discard unsaved agreement fields?')))onCancel()
+  }
+  const dialogRef = useDialogFocus(closeDocuments);
   const [previewHost,setPreviewHost]=useState(null)
   const [documentTab,setDocumentTab] = useState('agreements');
   const [packetOpen,setPacketOpen]=useState(false)
@@ -10264,8 +10271,31 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
     load().catch(e=>{if(active)setError(e.message)})
     return ()=>{active=false}
   },[scope,rental.id,alreadySigned,historyEnabled,retryAddendum])
-  const displayedAgreement = alreadySigned ? rental.agreement_snapshot
-    : scope === 'agreement' ? buildAdminAgreementSnapshot(rental, '', '', 'pending',addendum) : '';
+  const editable=split&&!paperSigned&&invoicesEnabled
+  const fields=useAgreementFields(supabase,rental,editable,alreadySigned)
+  const editing=!!fields.draft
+  const options={record:fields.record,rate,odometer:rental.starting_mileage,signedAt:alreadySigned?rental.agreement_signed_at:null}
+  const savedTerms={...addendum,rate,record:fields.record,travel:fields.record?.answers.travel||addendum.travel}
+  const rawAgreement=React.useMemo(()=>alreadySigned?rental.agreement_snapshot:
+    scope==='agreement'?buildAdminAgreementSnapshot(rental,'','','pending',{...addendum,rate}):'',
+    [scope,rental,alreadySigned,addendum,rate])
+  const displayedAgreement=React.useMemo(()=>split&&!paperSigned
+    ?alreadySigned?fieldCopy(rawAgreement,options).text:buildAdminAgreementSnapshot(rental,'','','pending',savedTerms)
+    :rawAgreement,[split,paperSigned,alreadySigned,rawAgreement,fields.record,rate,rental])
+  async function saveFields(){
+    setBusy(true);setError('')
+    try {
+      await fields.save()
+      if(!alreadySigned){setAgreementChecked(false);setAgreementReviewed(false);setSignatureImage('')}
+      agreementScrollRef.current?.scrollTo(0,0)
+    }catch(e){setError(e.message)}finally{setBusy(false)}
+  }
+  function editFields(){
+    setError('')
+    if(!alreadySigned){setSignatureImage('');setAgreementReviewed(false);setAgreementChecked(false)}
+    fields.accept(false);fields.edit(fields.record.answers)
+    requestAnimationFrame(()=>requestAnimationFrame(()=>agreementScrollRef.current?.querySelector('[data-slot]')?.scrollIntoView({block:'center'})))
+  }
   const stripeAmountValue = Number(stripeAmount || 0);
   const stripeBalanceAfter = Number.isFinite(stripeAmountValue)
     ? Math.max(0, Number(amountDue || 0) - stripeAmountValue)
@@ -10303,7 +10333,7 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
 
   function trackAgreementReview() {
     const reviewBox = agreementScrollRef.current;
-    if (!reviewBox || agreementReviewed) return;
+    if (!reviewBox || agreementReviewed || editing) return;
     const reachedEnd = reviewBox.scrollTop + reviewBox.clientHeight >= reviewBox.scrollHeight - 24;
     if (reachedEnd) setAgreementReviewed(true);
   }
@@ -10328,6 +10358,7 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
       return;
     }
     if (scope === 'agreement' && !alreadySigned) {
+      if(editable&&!fields.record)return setError('Load saved fields before signing.')
       if(needsDetails)return setError('Wait for driver verification before signing.')
       if (!agreementReviewed) return setError('Scroll through the complete rental agreement before signing.');
       if (!agreementChecked) return setError('The customer must check “I Agree to the Terms.”');
@@ -10343,7 +10374,7 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
         if (!uploaded) return;
       }
       const saved = scope === 'agreement'
-        ? await onSignAgreement?.({ name: signatureName.trim(), image: signatureImage, method: signatureMethod, addendum, note: note.trim() })
+        ? await onSignAgreement?.({ name: signatureName.trim(), image: signatureImage, method: signatureMethod, addendum:savedTerms, note: note.trim() })
         : await onComplete?.(note.trim(), scope === 'deposit' ? { disposition: depositDisposition } : { verified_in_person: true, uploaded_document: scope === 'insurance' ? insuranceItems.length > 0 : Boolean(file) });
       if (saved) { clearStepDraft(); onCancel(); }
     } finally {
@@ -10354,7 +10385,7 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
   if (scope === 'payment') {
     return createPortal(<div className="admin-modal-backdrop" role="presentation">
       <div ref={dialogRef} className="admin-modal admin-step-modal" role="dialog" aria-modal="true" aria-labelledby="admin-step-title">
-        <header className="admin-modal-header"><CreditCard size={21}/><div><small>Rental payment</small><strong id="admin-step-title">Payment</strong><span>{rental.profiles?.full_name || rental.customer_name_snapshot} • {money(amountDue)} remaining</span></div><button type="button" className="admin-close-button" onClick={onCancel} disabled={busy} aria-label="Close payment dialog"><X size={18}/></button></header>
+        <header className="admin-modal-header"><CreditCard size={21}/><div><small>Rental payment</small><strong id="admin-step-title">Payment</strong><span>{rental.profiles?.full_name || rental.customer_name_snapshot} • {money(amountDue)} remaining</span></div><button type="button" className="admin-close-button" onClick={closeDocuments} disabled={busy} aria-label="Close payment dialog"><X size={18}/></button></header>
         {complete ? <div className="step-complete-summary"><CheckCircle2 size={19}/><span><strong>Payment is complete.</strong> The payment and deposit remain linked to this booking.</span></div> : <div className="admin-payment-choice">
           <label className="modal-field stripe-installment-amount">
             <span>Payment amount</span>
@@ -10378,17 +10409,17 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
   }
 
   return createPortal(<div className={`admin-modal-backdrop ${scope === 'agreement' ? 'agreement-step-backdrop' : ''}`} role="presentation">
-    <StepForm ref={dialogRef} className={`admin-modal admin-step-modal ${scope === 'agreement' ? (split?'agreement-step-modal document-workspace':'agreement-step-modal') : ''}`} role="dialog" aria-modal="true" aria-labelledby="admin-step-title" onSubmit={reviewDocuments ? undefined : packetOpen || documentTab !== 'agreements' ? event => event.preventDefault() : paperMode ? event => { event.preventDefault(); void savePaperAgreement(); } : completeStep}>
-      <header className="admin-modal-header"><CheckCircle2 size={21}/><div><small>Admin-assisted booking</small><strong id="admin-step-title">{scope === 'agreement' ? 'Documents' : complete ? `Review ${label}` : `Complete ${label}`}</strong><span>{rental.profiles?.full_name || rental.customer_name_snapshot} • every action is added to activity history</span></div>{scope==="agreement"&&historyEnabled&&!RentalTools&&<aside className="packet-header" ref={setPacketHeader}/>}<button type="button" className="admin-close-button" onClick={onCancel} disabled={busy || invoiceBusy} aria-label={`Close ${label} step`}><XCircle size={20}/></button></header>
+    <StepForm ref={dialogRef} className={`admin-modal admin-step-modal ${scope === 'agreement' ? (split?'agreement-step-modal document-workspace':'agreement-step-modal') : ''}`} role="dialog" aria-modal="true" aria-labelledby="admin-step-title" onSubmit={editing ? event=>event.preventDefault() : reviewDocuments ? undefined : packetOpen || documentTab !== 'agreements' ? event => event.preventDefault() : paperMode ? event => { event.preventDefault(); void savePaperAgreement(); } : completeStep}>
+      <header className="admin-modal-header"><CheckCircle2 size={21}/><div><small>Admin-assisted booking</small><strong id="admin-step-title">{scope === 'agreement' ? 'Documents' : complete ? `Review ${label}` : `Complete ${label}`}</strong><span>{rental.profiles?.full_name || rental.customer_name_snapshot} • every action is added to activity history</span></div>{scope==="agreement"&&historyEnabled&&!RentalTools&&<aside className="packet-header" ref={setPacketHeader}/>}<button type="button" className="admin-close-button" onClick={closeDocuments} disabled={busy || invoiceBusy} aria-label={`Close ${label} step`}><XCircle size={20}/></button></header>
       <Rail {...(split?{className:'document-controls'}:{})}>
       {scope === 'agreement' && <div role="tablist"  aria-label="Document type" className="document-tabs" onKeyDown={navigateDocuments}>
         {['agreements', ...(invoicesEnabled || reviewDocuments ? ['invoices'] : []), ...(historyEnabled ? ['affidavit'] : [])].map(tab =>
           <button type="button" role="tab" key={tab} value={tab} id={'tab-'+tab} aria-controls={'panel-'+tab}
-            aria-selected={documentTab===tab} tabIndex={documentTab===tab ? 0 : -1} disabled={busy || invoiceBusy}
+            aria-selected={documentTab===tab} tabIndex={documentTab===tab ? 0 : -1} disabled={busy || invoiceBusy || editing}
             onClick={()=>selectDocument(tab)}>{tab==='agreements' ? <FileSignature size={17}/> : <ReceiptText size={17}/>}{tab==='affidavit'?'Affidavit of Liability':prettyStatus(tab)}</button>)}
       </div>}
       {split&&<div className="proof-tools" ref={setProofTools}/>}
-      {!RentalTools && scope==='agreement' && historyEnabled && <React.Suspense fallback={<p>Loading document tools…</p>}><Packet tools={proofTools} previewHost={previewHost} onOpen={setPacketOpen} header={packetHeader} key={rental.id} rental={rental} tab={documentTab} client={supabase} invoices={invoicesEnabled}/></React.Suspense>}
+      {!RentalTools && scope==='agreement' && historyEnabled && <React.Suspense fallback={<p>Loading document tools…</p>}><Packet editing={editing} completedCopy={alreadySigned?displayedAgreement:null} tools={proofTools} previewHost={previewHost} onOpen={setPacketOpen} header={packetHeader} key={rental.id} rental={rental} tab={documentTab} client={supabase} invoices={invoicesEnabled}/></React.Suspense>}
       {reviewDocuments && <div id={'panel-'+documentTab} role="tabpanel" aria-labelledby={'tab-'+documentTab}><RentalTools mode="documents" tab={{agreements:'Agreements',invoices:'Invoices',affidavit:'Affidavit of Liability'}[documentTab]}/></div>}
       {!reviewDocuments && scope === 'agreement' && invoicesEnabled && <div id="panel-invoices" role="tabpanel" aria-labelledby="tab-invoices" hidden={packetOpen||documentTab!=='invoices'}>
         {invoiceOpened && <InvoicePanel split={split} previewHost={documentTab==='invoices'&&!packetOpen?previewHost:null} client={supabase} rental={rental} templateId={invoiceTemplateId} onBusy={setInvoiceBusy}/>}
@@ -10406,7 +10437,7 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
       {scope === 'phone' && <p className="muted">Confirm the phone number with the customer in person, then record that verification below.</p>}
       {scope === 'deposit' && <label><span>Deposit decision</span><select value={depositDisposition} onChange={(event) => setDepositDisposition(event.target.value)}>{rental.payment_status === 'paid' && <option value="collected">Collected with completed payment</option>}<option value="waived">Waived by management</option></select><small>{rental.payment_status === 'paid' ? 'A captured Stripe deposit cannot be waived here; use the refund workflow instead.' : 'Record a full phone/external payment or Stripe payment to collect the deposit. The standalone pre-payment action is a documented waiver.'}</small></label>}
       {scope === 'agreement' && onUpload && !paperSigned && <section className="paper-agreement-choice">
-        <button type="button" className="paper-choice-toggle" aria-expanded={paperMode} disabled={busy} onClick={() => { setPaperMode(!paperMode); setError(''); }}>
+        <button type="button" className="paper-choice-toggle" aria-expanded={paperMode} disabled={busy||editing} onClick={() => { setPaperMode(!paperMode); setError(''); }}>
           <Upload size={18}/><span><strong>Upload signed agreement</strong><small>For agreements signed on paper</small></span><ChevronDown size={16}/>
         </button>
         {paperMode && <div className="paper-agreement-fields">
@@ -10422,13 +10453,13 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
       {scope === 'agreement' && !paperMode && !paperSigned && <>
         <div className={`admin-agreement-review-status ${agreementReviewed ? 'complete' : ''}`} role="status" aria-live="polite">
           {alreadySigned
-            ? (displayedAgreement.startsWith('APPROVED EXTENSION ADDENDUM') ? 'The approved return appears in the extension addendum. The signature date is the original signing date.' : 'Signed agreement copy. Repeated fields come from the original signed details.')
+            ? (displayedAgreement.startsWith('APPROVED EXTENSION ADDENDUM') ? 'The approved return appears in the extension addendum. The signature date is the original signing date.' : 'Repeated fields come from the original signed details. Email sends the original. Download includes saved admin entries.')
             : agreementReviewed
               ? 'Full agreement reviewed. The acknowledgment and signature fields are unlocked below.'
               : <><span>“I Agree to the Terms” remains disabled until you scroll through the agreement to the bottom.</span><button type="button" className="agreement-skip-button" onClick={skipAgreementToEnd}>Skip to bottom and unlock “I Agree”</button></>}
         </div>
         {needsDetails&&<p role="status">Checking authorized drivers and tolls… {error&&<button type="button" onClick={()=>{setError('');reloadAddendum(n=>n+1)}}>Retry</button>}</p>}
-        {!alreadySigned&&historyEnabled&&<label>Out-of-state travel
+        {!alreadySigned&&historyEnabled&&!editable&&<label>Out-of-state travel
           <select value={addendum.travel||''} onChange={e=>{
             setAddendum({...addendum,travel:e.target.value});setAgreementChecked(false);setAgreementReviewed(false);setSignatureImage('')
             agreementScrollRef.current?.scrollTo(0,0)
@@ -10438,7 +10469,7 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
         {!split&&<div ref={agreementScrollRef} className="admin-agreement-scroll-box"  onScroll={trackAgreementReview} tabIndex="0" aria-label="Complete rental agreement">
           <div dangerouslySetInnerHTML={{__html: agreementMarkup(displayedAgreement, alreadySigned ? rental?.agreement_signed_at : null)}}/>
         </div>}
-        {!alreadySigned && <div className="admin-agreement-sign-box">
+        {!editing && !alreadySigned && <div className="admin-agreement-sign-box">
           <label className="checkbox-row"><input type="checkbox" checked={agreementChecked} onChange={(event) => setAgreementChecked(event.target.checked)} disabled={!agreementReviewed}/> I have read and agree to the rental agreement.</label>
           <label><span>Customer’s full legal signature</span><input value={signatureName} onChange={(event) => { setSignatureName(event.target.value); setSignatureImage(''); setSignatureMethod(''); }} placeholder="Full legal name" autoComplete="name" disabled={!agreementReviewed}/></label>
           <button type="button" className="secondary-btn" disabled={!agreementReviewed || busy || signatureName.trim().length < 2} onClick={() => {
@@ -10449,29 +10480,39 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
           <small role="status">{signatureImage ? 'Signature ready. Save the signed agreement to finish.' : 'Use the typed name or draw in the signature field.'}</small>
         </div>}
       </>}
-      {!paperMode && (!alreadySigned || scope !== 'agreement') && <label><span>{scope === 'agreement' ? 'In-office signing note' : 'Completion note'}</span><textarea value={note} onChange={(event) => { setNote(event.target.value); setError(''); }} maxLength="500" placeholder={scope === 'agreement' ? 'Customer reviewed and signed while physically present.' : 'Describe what you inspected or how this requirement was completed.'}/></label>}
+      {!editing && !paperMode && (!alreadySigned || scope !== 'agreement') && <label><span>{scope === 'agreement' ? 'In-office signing note' : 'Completion note'}</span><textarea value={note} onChange={(event) => { setNote(event.target.value); setError(''); }} maxLength="500" placeholder={scope === 'agreement' ? 'Customer reviewed and signed while physically present.' : 'Describe what you inspected or how this requirement was completed.'}/></label>}
       {error && <p className="form-error" role="alert">{error}</p>}
-      {!paperMode && canBypass && !complete && <div className="document-step-bypass-option">
+      {!editing && !paperMode && canBypass && !complete && <div className="document-step-bypass-option">
         <span><strong>Emergency only</strong> This bypasses only {label.toLowerCase()}, remains auditable, and does not release the vehicle by itself.</span>
         <button type="button" className="emergency-exception-action" disabled={busy} onClick={onBypass}><AlertTriangle size={15}/> Bypass only {label}</button>
       </div>}
       {emailStatus && <p role="status">{emailStatus}</p>}
-      <div className="modal-actions"><button type="button" onClick={onCancel} disabled={busy}>{alreadySigned ? 'Close' : 'Cancel'}</button>{scope === 'agreement' && !alreadySigned && <button type="button" className="secondary-btn" disabled={busy||needsDetails} onClick={() => {
+      {editable&&!paperMode&&<section className="field-settings">
+        {fields.issue?<p role="alert">{fields.issue} <button type="button" onClick={fields.reload}>Retry</button></p>:fields.record?<><strong>{alreadySigned?'Admin supplement':'Agreement fields'}</strong>
+        <p>{alreadySigned?'Only the supplement receives your signature. The renter’s signed original stays unchanged.':'Saved entries appear on the agreement for the renter to review and sign.'} Entries do not change billing or approve drivers.</p>
+        {fields.record.revision>0&&<small role="status">Saved by {fields.record.staff} · {new Date(fields.record.saved).toLocaleString()}</small>}
+        {editing?<><p>Complete the highlighted fields or choose Skip.</p>
+        {alreadySigned&&<label><input type="checkbox" checked={fields.consent} onChange={e=>fields.accept(e.target.checked)}/>I sign these additions as {fields.record.actor}.</label>}</>:
+        <button type="button" disabled={busy||needsDetails} onClick={editFields}>Fill missing fields</button>}</>:<p>Loading agreement fields…</p>}
+      </section>}
+      {editing?<div className="modal-actions"><button type="button" disabled={busy} onClick={()=>{fields.edit(null);setError('')}}>Cancel edits</button>
+        <button type="button" className="approve" disabled={busy||alreadySigned&&!fields.consent} onClick={saveFields}>{busy?'Saving…':alreadySigned?'Sign and save supplement':'Save fields'}</button></div>:
+      <div className="modal-actions agreement-footer"><button type="button" onClick={closeDocuments} disabled={busy}>{alreadySigned ? 'Close' : 'Cancel'}</button>{scope === 'agreement' && !alreadySigned && <button type="button" className="secondary-btn" disabled={busy||needsDetails||editable&&!fields.record} onClick={() => {
         const preview = window.open('', '_blank');
         if (!preview) { setError('Allow pop-ups to print the agreement.'); return; }
         preview.opener = null;
         preview.document.open();
-        preview.document.write(unsignedPaperAgreement(buildAdminAgreementSnapshot(rental, "", "", "paper",addendum)));
+        preview.document.write(unsignedPaperAgreement(buildAdminAgreementSnapshot(rental, "", "", "paper",savedTerms)));
         preview.document.close();
         preview.focus();
         preview.print();
-      }}>Print Agreement</button>}{!paperMode && <>{alreadySigned && <button type="button" className="secondary-btn" disabled={busy} onClick={emailAgreement}><Mail size={15}/>{busy ? 'Sending…' : 'Email Agreement'}</button>}{alreadySigned && <button type="button" className="secondary-btn" disabled={busy} onClick={() => downloadAgreement(rental)}><FileSignature size={15}/> Download Agreement</button>}</>}{!paperMode && !alreadySigned && <button type="submit" className="approve" disabled={busy || (scope === 'agreement' && (!agreementReviewed || !agreementChecked || signatureName.trim().length < 2 || !signatureImage))}>{busy ? 'Saving…' : scope === 'agreement' ? 'Save Signed Agreement' : `Mark ${label} Complete`}</button>}</div></StepContent>}
+      }}>Print Agreement</button>}{!paperMode && <>{alreadySigned && <button type="button" className="secondary-btn" disabled={busy} onClick={emailAgreement}><Mail size={15}/>{busy ? 'Sending…' : 'Email Agreement'}</button>}{alreadySigned && <button type="button" className="secondary-btn" disabled={busy} onClick={() => downloadAgreement({...rental,agreement_snapshot:displayedAgreement})}><FileSignature size={15}/> Download Agreement</button>}</>}{!paperMode && !alreadySigned && <button type="submit" className="approve" disabled={busy || (scope === 'agreement' && (!agreementReviewed || !agreementChecked || signatureName.trim().length < 2 || !signatureImage))}>{busy ? 'Saving…' : scope === 'agreement' ? 'Save Signed Agreement' : `Mark ${label} Complete`}</button>}</div>}</StepContent>}
       {split&&<button type="button" className="document-jump" onClick={()=>previewHost?.scrollIntoView({block:'start'})}>Go to preview ↓</button>}
       </Rail>
       {split&&<aside className="document-stage" aria-label="Document viewer" ref={setPreviewHost}>
         <button type="button" className="document-jump" onClick={()=>dialogRef.current?.scrollTo({top:0})}>↑ Back to controls</button>
         {documentTab==='agreements'&&!paperSigned&&!paperMode&&!packetOpen&&<div ref={agreementScrollRef} className="admin-agreement-scroll-box"  onScroll={trackAgreementReview} tabIndex="0" aria-label="Complete rental agreement">
-          <div dangerouslySetInnerHTML={{__html: agreementMarkup(displayedAgreement, alreadySigned ? rental?.agreement_signed_at : null)}}/>
+          {editing?<AgreementEditor source={rawAgreement} options={options} fields={fields} busy={busy}/>:<div dangerouslySetInnerHTML={{__html: agreementMarkup(displayedAgreement, alreadySigned ? rental?.agreement_signed_at : null)}}/>}
         </div>}
         <p className="empty-proof">{packetOpen?'Select documents and prepare the PDF to see it here.':documentTab==='affidavit'?'Choose Preview affidavit to review the draft here.':documentTab==='invoices'?'Invoice preview':'Open the signed scan to view the paper agreement.'}</p>
       </aside>}
@@ -12361,10 +12402,10 @@ function DocumentStatusBadge({ label, document }) {
 }
 
 function RentalFileDialog({title,customer,onClose,children}){
-  const close=()=>{
+  const close=async()=>{
     if(ref.current?.querySelector('[aria-busy=true]'))return
     const dirty=[...ref.current.querySelectorAll('input')].some(el=>el.value)
-    if(!dirty||window.confirm('Discard this unsaved driver entry?'))onClose()
+    if(!dirty||await confirmAction('Discard this unsaved driver entry?'))onClose()
   }
   const ref=useDialogFocus(close)
   return createPortal(<div className="admin-modal-backdrop" role="presentation">
@@ -13099,7 +13140,7 @@ License Plate: ${vehicle.plate_number || vehicle.license_plate || 'Pending'}
 
 Return Location: ${RENTMECT_ADDRESS}
 
-Daily Rate: ${vehicle.daily_rate ? money(vehicle.daily_rate) : 'Pending'}
+Daily Rate: ${extra.rate || 'Pending'}
 Base Rental Total: ${rental.base_rental_total ? money(rental.base_rental_total) : rental.rental_total ? money(rental.rental_total) : 'Pending'}
 Under-25 Rental Markup: ${Number(rental.under_25_markup_amount || 0) > 0 ? `${money(rental.under_25_markup_amount)} (${Number(rental.under_25_markup_percentage || 0)}%)` : 'Not applied'}
 Promotion Discount: ${Number(rental.discount_amount || 0) > 0 ? `${money(rental.discount_amount)} (${rental.discount_code || 'promotion'})` : 'Not applied'}
@@ -13116,7 +13157,8 @@ Drawn Signature Image: ${signatureImage || extractSignatureImage(rental.agreemen
 ------------------------------------------------------------
 `;
 
-  return `${details}\n${fillAddendum(AGREEMENT_TEXT,details,rental,profile,{...extra,paper:signatureMethod==='paper'})}`;
+  const source=`${details}\n${fillAddendum(AGREEMENT_TEXT,details,rental,profile,{...extra,paper:signatureMethod==='paper'})}`
+  return extra.record ? fieldCopy(source,{record:extra.record}).text : source;
 }
 
 function getRentalProgressSteps(rental, rentalDocuments = [], emergencyScopeSet = new Set(), completionScopeSet = new Set()) {

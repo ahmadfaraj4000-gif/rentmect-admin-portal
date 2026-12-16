@@ -60,3 +60,29 @@ test('repeat signed values below the original header on paper, electronic and le
  assert.match(agreementMarkup(original),/Rental Start Date: Dec 15 at noon/)
  assert.ok(original.includes('Full Legal Name: ___'))
 })
+
+import {fieldCopy,bookingRate} from '../src/lib/fieldCopy.js'
+test('draft fields go into the in-office addendum and cannot replace a known term or signature',()=>{
+ const details='AUTO-FILLED RENTAL DETAILS\nRenter Name: Alex\nTyped Signature: Alex\nDaily Rate: $33.00\nSigned Snapshot Generated: today\n----------------------\n'
+ const draft=details+fillAddendum(AGREEMENT_TEXT,details,{},{},{})
+ const record={signed:false,answers:{odometer:'0',unlimited:'No',delivery:'0',rate:'888',name:'Other',travel:'Prohibited'}}
+ const {text}=fieldCopy(draft,{record})
+ assert.match(text,/Daily Rate: \$33.00/)
+ assert.match(text,/Unlimited Mileage: No/)
+ assert.match(text,/Odometer Out: 0/)
+ assert.match(text,/Renter Signature: Alex/)
+ assert.doesNotMatch(text,/Other|888|ADMIN SUPPLEMENT/)
+ assert.match(text,/OUT-OF-STATE TRAVEL\nOut-of-state travel: Prohibited/)
+})
+test('legacy copies preserve the renter record and attribute signed additions',()=>{
+ const source='AUTO-FILLED RENTAL DETAILS\nTyped Signature: Alex\n----------------------\n'+AGREEMENT_TEXT
+ const record={signed:true,staff:'Staff',saved:'today',revision:1,answers:{unlimited:'Yes',unlimitedFee:'10',license:'XYZ',driver1:'Test'}}
+ const {text}=fieldCopy(source,{record,rate:bookingRate([{daily_rate:0}])})
+ assert.match(text,/Daily Rate: \$0.00 \[Booking record\]/)
+ assert.match(text,/Unlimited Mileage Fee: \$10.00 \[Admin supplement\]/)
+ assert.match(text,/Signed by \/s\/ Staff/)
+ assert.match(text,/License #: XYZ/)
+ assert.match(text,/Additional driver 1: Test/)
+ assert.ok(source.includes('Unlimited Mileage: [ ] YES [ ] NO'))
+ assert.ok(!fieldCopy(source,{record:{...record,answers:{}}}).text.includes('ADMIN SUPPLEMENT'))
+})

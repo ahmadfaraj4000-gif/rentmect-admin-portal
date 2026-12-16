@@ -14,7 +14,7 @@ await writeFile(module,source.replace("createRoot(document.getElementById('root'
 await writeFile(folder+'/index.html','<meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div><script type="module" src="./test.jsx"></script>');
 await writeFile(folder+'/test.jsx',`import React,{useState} from 'react';import{createRoot}from'react-dom/client';import{Rentals}from'../src/.workflow-browser.jsx';
 import{DraftOwnerContext}from'../src/useTaskDraft.js';
-const rows=Array.from({length:25},(_,i)=>({id:'rental-'+i,user_id:'customer-'+i,vehicle_id:'car-'+i,vehicle_name:'Audi Q5 #'+(225+i),customer_name:'Test Customer '+i,status:'documents_needed',payment_status:'pending',deposit_status:'pending',rental_total:173.8,security_deposit:600,pickup_date:'2026-11-13',pickup_time:'8:00 PM',return_date:'2026-11-15',return_time:'8:00 PM',card:{additional_drivers:[{name:"Additional Example",status:"pending"}],rental:{agreement_signed:true,profiles:{phone_verified:true,identity_verification_status:'pending'}},documents:[{id:'license-'+i,user_id:'customer-'+i,rental_id:'rental-'+i,document_type:'license',status:'approved',created_at:'2026-11-13'}],completion_scopes:[]}}));
+const rows=Array.from({length:25},(_,i)=>({id:'rental-'+i,user_id:'customer-'+i,vehicle_id:'car-'+i,vehicle_name:'Audi Q5 #'+(225+i),customer_name:'Test Customer '+i,status:'documents_needed',payment_status:'pending',deposit_status:'pending',rental_total:173.8,security_deposit:600,pickup_date:'2026-11-13',pickup_time:'8:00 PM',return_date:'2026-11-15',return_time:'8:00 PM',card:{additional_drivers:[{name:"Additional Example",status:"pending"}],rental:{agreement_signed:true,agreement_signed_at:'2026-11-13T12:00:00Z',agreement_snapshot:'AUTO-FILLED RENTAL DETAILS\\nTyped Signature: Fixture\\n---------------------\\nRENTAL ADDENDUM\\nDaily Rate: $______\\nUnlimited Mileage: [ ] YES [ ] NO\\nOdometer Out: __________',profiles:{phone_verified:true,identity_verification_status:'pending'}},documents:[{id:'license-'+i,user_id:'customer-'+i,rental_id:'rental-'+i,document_type:'license',status:'approved',created_at:'2026-11-13'}],completion_scopes:[]}}));
 window.detailReads=[];
 function App(){const[id,setId]=useState('');const full=rows.filter(r=>r.id===id).map(r=>({...r,...r.card.rental,profiles:{...r.card.rental.profiles,full_name:r.customer_name},vehicles:{name:r.vehicle_name}}));
 const manager={rows,selectedId:id,detailReady:!!id,counts:{},total:25,open:id=>{if(id)window.detailReads.push(id);setId(id)}};
@@ -27,7 +27,14 @@ try{
  for(const width of [1440,390]){
  const page=await browser.newPage({viewport:{width,height:900}}),errors=[],reads=[];
  page.on('pageerror',e=>errors.push(e.message));
- await page.route('**/fixture/**',async route=>{const request=route.request();reads.push({url:request.url(),body:request.postData()});let data=[];if(request.url().endsWith('/send-emails/balance-preview'))data={statement:{recipient:'example@example.invalid'},revision:'fixture',attachment:{content:invoiceBytes,filename:'Fixture invoice.pdf'}};if(request.url().endsWith('/rpc/delete_unused_rental'))data='delete';if(request.url().includes('get_rental_account'))data={invoice_total:784.84,net_paid:0};if(request.url().includes('admin_flexible_payment_state'))data={receipts:[],allocations:[]};await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});});
+ let revision={signed:true,signedAt:'2026-11-13T12:00:00Z',key:'fixture',revision:0,actor:'Admin',answers:{}}
+ await page.route('**/fixture/**',async route=>{const request=route.request();reads.push({url:request.url(),body:request.postData()});let data=[];
+ if(request.url().endsWith('/rpc/agreement_fields')){
+   const args=JSON.parse(request.postData())
+   if(args.changes)revision={...revision,answers:args.changes,revision:1,saved:'2026-11-14T13:00:00Z',staff:'Admin'}
+   data=revision
+ }
+ if(request.url().endsWith('/send-emails/balance-preview'))data={statement:{recipient:'example@example.invalid'},revision:'fixture',attachment:{content:invoiceBytes,filename:'Fixture invoice.pdf'}};if(request.url().endsWith('/rpc/delete_unused_rental'))data='delete';if(request.url().includes('get_rental_account'))data={invoice_total:784.84,net_paid:0,pricing_periods:[{daily_rate:33}]};if(request.url().includes('admin_flexible_payment_state'))data={receipts:[],allocations:[]};await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});});
  await page.goto('http://127.0.0.1:5204/'+folder.split('/').at(-1)+'/index.html');
  const cards=page.locator('article.rental-operations-card'),first=cards.first();await first.getByRole('button',{name:'Show rental details',exact:true}).waitFor();
  assert.equal(await cards.count(),25);assert.equal(await page.locator('.rental-card-expanded-content').count(),0);
@@ -67,6 +74,17 @@ try{
  assert.equal(reads.filter(r=>r.url.includes('balance-preview')).length,0);
  await page.locator('.document-stage .admin-agreement-scroll-box').waitFor()
  await page.locator('.packet-trigger').waitFor();await page.getByRole('dialog').screenshot({path:'/tmp/agree-layout-'+width+'.png'})
+ const fillFields=page.getByRole('button',{name:'Fill missing fields'})
+ await fillFields.click()
+ await page.getByRole('group',{name:'Unlimited Mileage'}).getByRole('button',{name:'No',exact:true}).click()
+ await page.getByRole('textbox',{name:'Odometer Out'}).fill('1234')
+ await page.getByLabel('I sign these additions as Admin.').check()
+ await page.getByRole('button',{name:'Sign and save supplement'}).click()
+ await page.getByText('Unlimited Mileage: No [Admin supplement]',{exact:true}).waitFor()
+ await page.getByText('Daily Rate: $33.00 [Booking record]',{exact:true}).waitFor()
+ await fillFields.click()
+ assert.equal(await page.getByRole('textbox',{name:'Odometer Out'}).inputValue(),'1234')
+ await page.getByRole('button',{name:'Cancel edits'}).click()
  await agreements.focus();await page.keyboard.press('ArrowRight'); await page.getByRole('link',{name:'Download PDF'}).waitFor(); await page.getByRole('button',{name:'Print',exact:true}).waitFor();
  const toolbar=page.getByRole('group',{name:'Invoice actions'});
  await toolbar.getByRole('button',{name:'Email invoice'}).waitFor();

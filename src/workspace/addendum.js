@@ -31,7 +31,7 @@ This Addendum is incorporated into and governed by the Master Vehicle Rental Agr
 RENTER INFORMATION
 Full Legal Name: ${get('Renter Name')}
 Address: ${clean(profile.address)||get('Address')}${location?' · '+location:''}
-Phone: ${get('Phone')}
+${location?'':'City/State/Zip: ________\n'}Phone: ${get('Phone')}
 Email: ${get('Email')}
 Driver’s License: ${license.join(' · ')||'See license record'}
 Insurance: ${clean(profile.insurance_provider)||'See insurance record'}
@@ -54,6 +54,9 @@ PRICING & FEES
 ${get('Daily Rate')!=='Not recorded' ? 'Daily Rate: '+get('Daily Rate') : clean(extra.rate)||'See agreed pricing periods above'}
 Young Driver Fee: ${get('Under-25 Rental Markup')}
 Mileage: ${get('Mileage Policy')}
+Unlimited Mileage: [ ] YES [ ] NO
+Unlimited Mileage Fee: $_________
+Pick-Up / Drop-Off Fee (if applicable): $_________
 Base Rental Total: ${get('Base Rental Total')}
 Connecticut Tourism Surcharge: ${get('Connecticut Tourism Surcharge')}
 Service fees: ${fee(rental?.service_fee_total)}
