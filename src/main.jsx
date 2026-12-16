@@ -8628,6 +8628,7 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
   const [pickupModal, setPickupModal] = useState(null);
   const [emergencyModalOpen, setEmergencyModalOpen] = useState(false);
   const [emergencyStepScope, setEmergencyStepScope] = useState('');
+  const [filePanel,openFiles]=useState('')
   const [adminStepScope, setAdminStepScope] = useState('');
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [editRentalOpen, setEditRentalOpen] = useState(false);
@@ -9078,21 +9079,33 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
 
         </section></details>
 
-        <details className="rental-card-supplement"><summary>Insurance and Driver License Uploads · {documentsForDisplay.length} saved{pendingDrivers>0?` · ${pendingDrivers} driver${pendingDrivers===1?"":"s"} pending review`:""}</summary><section className="rental-card-section rental-card-documents" aria-labelledby={`rental-documents-${rental.id}`}>
-          <div className="rental-card-section-heading"><div><small>Files</small><h4 id={`rental-documents-${rental.id}`}>Insurance and Driver License Uploads</h4></div><span>{documentsForDisplay.length} saved</span></div>
+        <button type="button" className="rental-card-supplement inspection-launch" aria-haspopup="dialog" onClick={()=>openFiles('uploads')}>
+          Insurance and Driver License Uploads · {documentsForDisplay.length} saved
+        </button>
+        {servicesEnabled&&<button type="button" className="rental-card-supplement inspection-launch" aria-haspopup="dialog" onClick={()=>openFiles('drivers')}>
+          Additional drivers{pendingDrivers?' · '+pendingDrivers+' pending review':cardDrivers.length?' · '+cardDrivers.length+' on file':''}
+        </button>}
+        {filePanel&&<RentalFileDialog title={filePanel==='uploads'?'Insurance and Driver License Uploads':'Additional drivers'} customer={customerName} onClose={()=>openFiles('')}>
+         {filePanel==='drivers'?<React.Suspense fallback={<p>Loading drivers…</p>}>
+           <Services key={rental.id} client={supabase} rental={rental} mode="drivers" admin onDrivers={changeDrivers}/>
+         </React.Suspense>:<section className="rental-card-documents">
+          {uploadAdminBookingDocument&&<div className="file-upload-actions">
+            {['license','insurance'].map(kind=><button key={kind} className="secondary-btn" type="button" onClick={()=>{openFiles('');setAdminStepScope(kind)}}><Upload size={16}/> Upload {kind==='license'?'license':'insurance'}</button>)}
+          </div>}
           <DocumentMiniList
             documents={documentsForDisplay}
             openDocument={openDocument}
             markDocument={markDocument}
             deleteDocument={deleteDocument}
             onManageDocument={uploadAdminBookingDocument ? (document) => {
+              openFiles('');
               if (document.extension_request_id) setExtensionInsuranceRequestId(document.extension_request_id);
               else setAdminStepScope(document.document_type);
             } : null}
           />
-          {servicesEnabled && <React.Suspense fallback={null}><Services key={rental.id} client={supabase} rental={rental} mode="drivers" admin onDrivers={changeDrivers} count={cardDrivers.length} pending={pendingDrivers}/></React.Suspense>}
+         </section>}
+        </RentalFileDialog>}
           {rentalReviewEnabled && <RentalTools mode="drivers" />}
-        </section></details>
       </div>
 
       <aside className="rental-card-financial" aria-labelledby={`rental-finances-${rental.id}`}>
@@ -10143,15 +10156,27 @@ function EmergencyExceptionModal({ rental, checklist, defaultMileage, onCancel, 
 
 function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, canBypass, historyEnabled, invoicesEnabled, invoiceTemplateId, insuranceFiles = [], amountDue, onCancel, onUpload, onComplete, onSignAgreement, onOpenStripe, onRecordExternal, onBypass }) {
   const dialogRef = useDialogFocus(onCancel);
-  const [packetHeader,setPacketHeader]=useState(null)
+  const [previewHost,setPreviewHost]=useState(null)
   const [documentTab,setDocumentTab] = useState('agreements');
+  const [packetOpen,setPacketOpen]=useState(false)
+  const [proofTools,setProofTools]=useState(null)
+  useEffect(()=>{
+    if(scope!=='agreement')return
+    const node=dialogRef.current
+    node?.querySelector('.document-controls')?.scrollTo(0,0)
+    node?.scrollTo(0,0)
+  },[scope,documentTab,packetOpen])
+  const split=scope==='agreement'&&historyEnabled&&!RentalTools
+  const Rail=split?'div':React.Fragment
+  const [packetHeader,setPacketHeader]=useState(null)
+
   const reviewDocuments = scope === 'agreement' && historyEnabled && RentalTools;
   const StepForm = reviewDocuments ? 'div' : 'form';
   const StepContent = scope === 'agreement' ? 'div' : React.Fragment;
   const [invoiceOpened,setInvoiceOpened] = useState(false);
   function selectDocument(tab) {
     if (tab === 'invoices') setInvoiceOpened(true);
-    setDocumentTab(tab);
+    setPacketOpen(false);setDocumentTab(tab);
   }
   function navigateDocuments(event) {
     const tabs = Array.from(event.currentTarget.querySelectorAll('[role="tab"]'));
@@ -10353,20 +10378,22 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
   }
 
   return createPortal(<div className={`admin-modal-backdrop ${scope === 'agreement' ? 'agreement-step-backdrop' : ''}`} role="presentation">
-    <StepForm ref={dialogRef} className={`admin-modal admin-step-modal ${scope === 'agreement' ? 'agreement-step-modal' : ''}`} role="dialog" aria-modal="true" aria-labelledby="admin-step-title" onSubmit={reviewDocuments ? undefined : documentTab !== 'agreements' ? event => event.preventDefault() : paperMode ? event => { event.preventDefault(); void savePaperAgreement(); } : completeStep}>
+    <StepForm ref={dialogRef} className={`admin-modal admin-step-modal ${scope === 'agreement' ? (split?'agreement-step-modal document-workspace':'agreement-step-modal') : ''}`} role="dialog" aria-modal="true" aria-labelledby="admin-step-title" onSubmit={reviewDocuments ? undefined : packetOpen || documentTab !== 'agreements' ? event => event.preventDefault() : paperMode ? event => { event.preventDefault(); void savePaperAgreement(); } : completeStep}>
       <header className="admin-modal-header"><CheckCircle2 size={21}/><div><small>Admin-assisted booking</small><strong id="admin-step-title">{scope === 'agreement' ? 'Documents' : complete ? `Review ${label}` : `Complete ${label}`}</strong><span>{rental.profiles?.full_name || rental.customer_name_snapshot} • every action is added to activity history</span></div>{scope==="agreement"&&historyEnabled&&!RentalTools&&<aside className="packet-header" ref={setPacketHeader}/>}<button type="button" className="admin-close-button" onClick={onCancel} disabled={busy || invoiceBusy} aria-label={`Close ${label} step`}><XCircle size={20}/></button></header>
-      {scope === 'agreement' && <div role="tablist" aria-label="Document type" className="document-tabs" onKeyDown={navigateDocuments}>
+      <Rail {...(split?{className:'document-controls'}:{})}>
+      {scope === 'agreement' && <div role="tablist"  aria-label="Document type" className="document-tabs" onKeyDown={navigateDocuments}>
         {['agreements', ...(invoicesEnabled || reviewDocuments ? ['invoices'] : []), ...(historyEnabled ? ['affidavit'] : [])].map(tab =>
           <button type="button" role="tab" key={tab} value={tab} id={'tab-'+tab} aria-controls={'panel-'+tab}
             aria-selected={documentTab===tab} tabIndex={documentTab===tab ? 0 : -1} disabled={busy || invoiceBusy}
             onClick={()=>selectDocument(tab)}>{tab==='agreements' ? <FileSignature size={17}/> : <ReceiptText size={17}/>}{tab==='affidavit'?'Affidavit of Liability':prettyStatus(tab)}</button>)}
       </div>}
-      {!RentalTools && scope==='agreement' && historyEnabled && <React.Suspense fallback={<p>Loading document tools…</p>}><Packet header={packetHeader} key={rental.id} rental={rental} tab={documentTab} client={supabase} invoices={invoicesEnabled}/></React.Suspense>}
+      {split&&<div className="proof-tools" ref={setProofTools}/>}
+      {!RentalTools && scope==='agreement' && historyEnabled && <React.Suspense fallback={<p>Loading document tools…</p>}><Packet tools={proofTools} previewHost={previewHost} onOpen={setPacketOpen} header={packetHeader} key={rental.id} rental={rental} tab={documentTab} client={supabase} invoices={invoicesEnabled}/></React.Suspense>}
       {reviewDocuments && <div id={'panel-'+documentTab} role="tabpanel" aria-labelledby={'tab-'+documentTab}><RentalTools mode="documents" tab={{agreements:'Agreements',invoices:'Invoices',affidavit:'Affidavit of Liability'}[documentTab]}/></div>}
-      {!reviewDocuments && scope === 'agreement' && invoicesEnabled && <div id="panel-invoices" role="tabpanel" aria-labelledby="tab-invoices" hidden={documentTab!=='invoices'}>
-        {invoiceOpened && <InvoicePanel client={supabase} rental={rental} templateId={invoiceTemplateId} onBusy={setInvoiceBusy}/>}
+      {!reviewDocuments && scope === 'agreement' && invoicesEnabled && <div id="panel-invoices" role="tabpanel" aria-labelledby="tab-invoices" hidden={packetOpen||documentTab!=='invoices'}>
+        {invoiceOpened && <InvoicePanel split={split} previewHost={documentTab==='invoices'&&!packetOpen?previewHost:null} client={supabase} rental={rental} templateId={invoiceTemplateId} onBusy={setInvoiceBusy}/>}
       </div>}
-      {!reviewDocuments && documentTab === 'agreements' && <StepContent {...(scope === 'agreement' ? {id:'panel-agreements',role:'tabpanel','aria-labelledby':'tab-agreements',className:'document-agreement-panel'} : {})}>
+      {!reviewDocuments && documentTab === 'agreements' && <StepContent {...(scope === 'agreement' ? {id:'panel-agreements',hidden:packetOpen,role:'tabpanel','aria-labelledby':'tab-agreements',className:'document-agreement-panel'} : {})}>
       {scope === 'agreement' && historyEnabled && <React.Suspense fallback={null}><AgreementHistory key={rental.id} rental={rental} client={supabase} download={downloadAgreement}/></React.Suspense>}
       {complete && scope !== 'agreement' ? <div className="step-complete-summary"><CheckCircle2 size={19}/><span><strong>This step is complete.</strong> Re-completing it will update the audit note and verification time.</span></div> : null}
       {isDocument && <div className="admin-document-completion">
@@ -10408,9 +10435,9 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
           }}>
             <option value="">No decision recorded</option><option>Permitted</option><option>Prohibited</option>
           </select></label>}
-        <div ref={agreementScrollRef} className="admin-agreement-scroll-box"  onScroll={trackAgreementReview} tabIndex="0" aria-label="Complete rental agreement">
+        {!split&&<div ref={agreementScrollRef} className="admin-agreement-scroll-box"  onScroll={trackAgreementReview} tabIndex="0" aria-label="Complete rental agreement">
           <div dangerouslySetInnerHTML={{__html: agreementMarkup(displayedAgreement, alreadySigned ? rental?.agreement_signed_at : null)}}/>
-        </div>
+        </div>}
         {!alreadySigned && <div className="admin-agreement-sign-box">
           <label className="checkbox-row"><input type="checkbox" checked={agreementChecked} onChange={(event) => setAgreementChecked(event.target.checked)} disabled={!agreementReviewed}/> I have read and agree to the rental agreement.</label>
           <label><span>Customer’s full legal signature</span><input value={signatureName} onChange={(event) => { setSignatureName(event.target.value); setSignatureImage(''); setSignatureMethod(''); }} placeholder="Full legal name" autoComplete="name" disabled={!agreementReviewed}/></label>
@@ -10439,6 +10466,15 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
         preview.focus();
         preview.print();
       }}>Print Agreement</button>}{!paperMode && <>{alreadySigned && <button type="button" className="secondary-btn" disabled={busy} onClick={emailAgreement}><Mail size={15}/>{busy ? 'Sending…' : 'Email Agreement'}</button>}{alreadySigned && <button type="button" className="secondary-btn" disabled={busy} onClick={() => downloadAgreement(rental)}><FileSignature size={15}/> Download Agreement</button>}</>}{!paperMode && !alreadySigned && <button type="submit" className="approve" disabled={busy || (scope === 'agreement' && (!agreementReviewed || !agreementChecked || signatureName.trim().length < 2 || !signatureImage))}>{busy ? 'Saving…' : scope === 'agreement' ? 'Save Signed Agreement' : `Mark ${label} Complete`}</button>}</div></StepContent>}
+      {split&&<button type="button" className="document-jump" onClick={()=>previewHost?.scrollIntoView({block:'start'})}>Go to preview ↓</button>}
+      </Rail>
+      {split&&<aside className="document-stage" aria-label="Document viewer" ref={setPreviewHost}>
+        <button type="button" className="document-jump" onClick={()=>dialogRef.current?.scrollTo({top:0})}>↑ Back to controls</button>
+        {documentTab==='agreements'&&!paperSigned&&!paperMode&&!packetOpen&&<div ref={agreementScrollRef} className="admin-agreement-scroll-box"  onScroll={trackAgreementReview} tabIndex="0" aria-label="Complete rental agreement">
+          <div dangerouslySetInnerHTML={{__html: agreementMarkup(displayedAgreement, alreadySigned ? rental?.agreement_signed_at : null)}}/>
+        </div>}
+        <p className="empty-proof">{packetOpen?'Select documents and prepare the PDF to see it here.':documentTab==='affidavit'?'Choose Preview affidavit to review the draft here.':documentTab==='invoices'?'Invoice preview':'Open the signed scan to view the paper agreement.'}</p>
+      </aside>}
     </StepForm>
   </div>, globalThis.document.body);
 }
@@ -12322,6 +12358,23 @@ function RentalProgressTracker({ steps, onStepClick }) {
 function DocumentStatusBadge({ label, document }) {
   const status = document?.status || 'missing';
   return <span className={`doc-status-badge ${status}`}>{label}: {prettyStatus(status)}</span>;
+}
+
+function RentalFileDialog({title,customer,onClose,children}){
+  const close=()=>{
+    if(ref.current?.querySelector('[aria-busy=true]'))return
+    const dirty=[...ref.current.querySelectorAll('input')].some(el=>el.value)
+    if(!dirty||window.confirm('Discard this unsaved driver entry?'))onClose()
+  }
+  const ref=useDialogFocus(close)
+  return createPortal(<div className="admin-modal-backdrop" role="presentation">
+    <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className="admin-modal rental-files">
+      <header><div><small>{customer}</small><h3>{title}</h3></div>
+        <button type="button" className="secondary-btn" onClick={close}>Close</button>
+      </header>
+      {children}
+    </div>
+  </div>,document.body)
 }
 
 function DocumentMiniList({ documents = [], openDocument, markDocument, deleteDocument, onManageDocument }) {

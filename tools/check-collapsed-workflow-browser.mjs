@@ -1,3 +1,7 @@
+import {PDFDocument} from 'pdf-lib'
+const fixtureDoc=await PDFDocument.create()
+fixtureDoc.addPage([612,792]).drawText('Invoice for test rental',{x:40,y:710})
+const invoiceBytes=await fixtureDoc.saveAsBase64()
 // Real Rentals + RentalRow, synthetic summaries and local RPCs. Never accesses production.
 import {readFile,writeFile,mkdtemp,rm} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
@@ -23,7 +27,7 @@ try{
  for(const width of [1440,390]){
  const page=await browser.newPage({viewport:{width,height:900}}),errors=[],reads=[];
  page.on('pageerror',e=>errors.push(e.message));
- await page.route('**/fixture/**',async route=>{const request=route.request();reads.push({url:request.url(),body:request.postData()});let data=[];if(request.url().endsWith('/send-emails/balance-preview'))data={statement:{recipient:'example@example.invalid'},revision:'fixture',attachment:{content:btoa('%PDF-1.4\n%%EOF'),filename:'Fixture invoice.pdf'}};if(request.url().endsWith('/rpc/delete_unused_rental'))data='delete';if(request.url().includes('get_rental_account'))data={invoice_total:784.84,net_paid:0};if(request.url().includes('admin_flexible_payment_state'))data={receipts:[],allocations:[]};await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});});
+ await page.route('**/fixture/**',async route=>{const request=route.request();reads.push({url:request.url(),body:request.postData()});let data=[];if(request.url().endsWith('/send-emails/balance-preview'))data={statement:{recipient:'example@example.invalid'},revision:'fixture',attachment:{content:invoiceBytes,filename:'Fixture invoice.pdf'}};if(request.url().endsWith('/rpc/delete_unused_rental'))data='delete';if(request.url().includes('get_rental_account'))data={invoice_total:784.84,net_paid:0};if(request.url().includes('admin_flexible_payment_state'))data={receipts:[],allocations:[]};await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});});
  await page.goto('http://127.0.0.1:5204/'+folder.split('/').at(-1)+'/index.html');
  const cards=page.locator('article.rental-operations-card'),first=cards.first();await first.getByRole('button',{name:'Show rental details',exact:true}).waitFor();
  assert.equal(await cards.count(),25);assert.equal(await page.locator('.rental-card-expanded-content').count(),0);
@@ -40,6 +44,19 @@ try{
  assert.ok(!reads.some(r=>/rental_audit_events|rental_operations_staff_name|rental_driving_incidents|balance-preview|object.list/.test(r.url)),'hidden sections issued reads');
  await Promise.all([page.waitForResponse(response=>response.url().includes('rental_audit_events')),first.getByRole('tab',{name:'Activity'}).click()]);
  assert.equal(reads.filter(r=>r.url.includes('rental_audit_events')).length,1);
+ await first.getByRole('button',{name:/Insurance and Driver License Uploads/}).click()
+ const uploads=page.getByRole('dialog',{name:'Insurance and Driver License Uploads'})
+ await uploads.waitFor()
+ assert.equal(await uploads.getByText('Add a driver').count(),0)
+ await uploads.getByRole('button',{name:'Close',exact:true}).click()
+ await first.getByRole('button',{name:/Additional drivers/}).click()
+ const drivers=page.getByRole('dialog',{name:'Additional drivers'})
+ await drivers.getByText('Add a driver',{exact:true}).click()
+ await drivers.getByLabel('Full legal name').waitFor()
+ assert.ok(await drivers.evaluate(d=>d.scrollWidth<=d.clientWidth+1))
+ await drivers.screenshot({path:'/tmp/driver-popup-'+width+'.png'})
+ await page.keyboard.press('Escape')
+ await drivers.waitFor({state:'hidden'})
  await first.getByRole('button',{name:'Hide rental details',exact:true}).click();await first.getByRole('button',{name:'Show rental details',exact:true}).waitFor();
  await first.getByRole('button',{name:'Documents',exact:true}).click();await page.getByRole('dialog').waitFor();
  assert.equal(await page.locator('.rental-card-expanded-content').count(),0,'header action does not expand details');assert.deepEqual(await page.evaluate(()=>window.detailReads),['rental-0','rental-0']);
@@ -48,15 +65,38 @@ try{
  const [a,b,c,bar]=await Promise.all([agreements.boundingBox(),invoices.boundingBox(),affidavit.boundingBox(),tabs.boundingBox()]);
  assert.ok(Math.abs(a.width-b.width)<1 && Math.abs(a.width-c.width)<1 && Math.abs(a.width+b.width+c.width-bar.width)<2);
  assert.equal(reads.filter(r=>r.url.includes('balance-preview')).length,0);
+ await page.locator('.document-stage .admin-agreement-scroll-box').waitFor()
+ await page.locator('.packet-trigger').waitFor();await page.getByRole('dialog').screenshot({path:'/tmp/agree-layout-'+width+'.png'})
  await agreements.focus();await page.keyboard.press('ArrowRight'); await page.getByRole('link',{name:'Download PDF'}).waitFor(); await page.getByRole('button',{name:'Print',exact:true}).waitFor();
  const toolbar=page.getByRole('group',{name:'Invoice actions'});
  await toolbar.getByRole('button',{name:'Email invoice'}).waitFor();
+ await page.locator('.document-stage canvas').waitFor({state:'visible',timeout:15000})
+ const bounds=await page.locator('.document-workspace').boundingBox()
+ if(width>=900){
+  assert.ok(bounds.width>=width*.9)
+  assert.ok((await toolbar.boundingBox()).x<(await page.locator('.document-stage').boundingBox()).x)
+ }
+ assert.ok(await page.locator('.document-workspace').evaluate(d=>d.scrollWidth<=d.clientWidth+1))
  await page.getByRole('dialog').screenshot({path:'/tmp/rentme-documents-dialog-'+width+'.png'});
  await affidavit.click();
  await page.getByRole('button',{name:'Preview affidavit'}).waitFor();
  await page.locator('.admin-modal-header').getByRole('button',{name:'Print all documents / sign copies'}).waitFor();
  const consent=page.locator('.rs-consent')
  assert.ok(await consent.evaluate(label=>parseFloat(getComputedStyle(label).gap)>=10))
+ await page.getByRole('button',{name:'Preview affidavit'}).click()
+ const proof=page.locator('.document-proof canvas')
+ await proof.waitFor({state:'visible',timeout:15000})
+ assert.ok(await proof.evaluate(c=>c.width>600&&c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(v=>v<100)))
+ await page.getByRole('dialog').screenshot({path:'/tmp/aff-layout-'+width+'.png'})
+ await page.locator('.document-proof').screenshot({path:'/tmp/affidavit-'+width+'.png'})
+ await page.locator('.packet-trigger').click()
+ const draft=page.getByLabel('Affidavit of Liability · Unsigned draft')
+ await draft.waitFor()
+ assert.equal(await draft.isChecked(),false)
+ await page.getByRole('button',{name:'Clear',exact:true}).click()
+ await draft.check()
+ await page.getByRole('button',{name:'Prepare selected PDF (1)'}).click()
+ await proof.waitFor({state:'visible'})
  await agreements.click();await invoices.click();
  assert.equal(reads.filter(r=>r.url.includes('balance-preview')).length,1);
  await page.reload();

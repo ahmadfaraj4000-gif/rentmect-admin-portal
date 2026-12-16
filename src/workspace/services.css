@@ -24,3 +24,10 @@ details.rental-service[open]>summary:after,.rental-service details[open]>summary
 .rs-packet[hidden]{display:none!important}
 .rs-packet>label:not(.rs-choice){margin-top:16px}
 .rs-packet iframe{margin:16px 0;border:0}
+.driver-section .driver-content{background:transparent;border:0;margin:0;padding:12px 0 0}
+.document-proof{margin-top:16px;padding-top:12px;border-top:1px solid #c7ddcf;scroll-margin:12px}
+.document-proof canvas{width:100%;height:auto;background:white;box-shadow:0 2px 8px #133f2724}
+.proof-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.proof-actions button{margin:0}
+.proof-actions a{font-weight:600;color:#155638;text-underline-offset:3px}
+.document-proof .proof-sheet{max-width:100%;overflow:auto;max-height:68dvh;overscroll-behavior-x:contain}
