@@ -10640,3 +10640,49 @@ input[type="radio"] {
 .document-controls .admin-agreement-review-status button{white-space:normal!important;width:100%}
 .document-controls .admin-agreement-sign-box .checkbox-row{display:flex!important;gap:12px;align-items:flex-start!important;line-height:1.5}
 .document-controls .admin-agreement-sign-box .checkbox-row input{margin:2px 0 0!important;flex:0 0 18px;width:18px!important;height:18px!important}
+
+.rm-decision{padding:24px;border:1px solid #cfdfd6;border-radius:16px;color:#173729;max-width:min(400px,85vw);box-sizing:border-box}
+.rm-decision::backdrop{background:#09251bb3}
+.rm-decision h3{margin:0 0 20px;font:650 18px/1.4 system-ui}
+.rm-decision button,.customer-row-actions button,.document-controls .modal-actions button:first-child{
+ appearance:none!important;border:1px solid #b6cfc1!important;border-radius:8px!important;padding:9px 14px!important;min-height:40px!important;background:white!important;color:#135635!important;font:650 13px/1.4 system-ui!important;cursor:pointer
+}
+.rm-decision button+button{margin-left:8px}
+.rm-decision button:last-child,.customer-row-actions button:last-child,.document-controls .modal-actions .secondary-btn:nth-child(2){
+ background:#146443!important;color:white!important;border-color:#146443!important;box-shadow:0 3px 10px #10432e21
+}
+.customer-row-actions{display:flex;gap:8px;flex-wrap:wrap}
+.rm-decision button:hover,.customer-row-actions button:hover{filter:brightness(.93)}
+.vehicle-review .vi-list{display:flex;flex-wrap:wrap;gap:6px}
+.vehicle-review .vi-list [aria-pressed=true]{background:#155638;color:white}
+.vi-details{min-width:0}
+.vi-details label{grid-template-columns:minmax(0,1fr)}
+.vehicle-review .vi-editor textarea{min-height:88px}
+.vehicle-review header button{border:1px solid #c2d6cb}
+@media(min-width:960px){
+ .vehicle-review .vi-map{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(320px,1fr);gap:28px}
+ .vi-visual{position:sticky;top:0;align-self:start;background:white}
+ .vi-details{border-left:1px solid #d6e2da;padding-left:24px;max-height:65dvh;overflow:auto}
+ .document-workspace .document-controls,.document-controls :is(#panel-agreements,#panel-invoices):not([hidden]),.document-controls section[aria-label="Invoices"]{display:flex;flex-direction:column;flex:1 0 auto}
+ .document-controls .modal-actions,.document-controls section[aria-label="Invoices"] .proof-actions,.document-controls .proof-tools:not(:empty){
+   position:sticky!important;top:auto!important;bottom:0!important;margin-top:auto!important;background:white;padding:14px 0 0;border-top:1px solid #d7e2db;z-index:1
+ }
+ .document-controls .proof-tools{order:10}
+ .document-controls .proof-tools:empty{display:none}
+}
+.document-controls .field-settings{display:grid;gap:10px;color:#194932;padding:16px;border:1px solid #c3dbcc;border-radius:12px;background:#f6faf7;font-size:14px;line-height:1.5}
+.field-settings p{margin:0}
+.field-settings button,.rm-agreement .field-entry button{appearance:none;padding:9px 12px;background:white;color:#115136;border:1px solid #a4c6b4;border-radius:8px;min-height:42px;cursor:pointer;font:600 14px system-ui}
+.field-settings label{display:flex!important;align-items:center;gap:12px}
+.field-settings input[type=checkbox]{width:20px!important;height:20px!important;accent-color:#16563a}
+.rm-agreement .field-entry{display:flex;gap:8px;flex-wrap:wrap;padding:12px;background:#eff8f2;border-left:3px solid #238052;margin:10px 0;font:14px system-ui}
+.field-entry strong{width:100%}
+.rm-agreement .field-entry input{font:16px system-ui;min-height:42px;flex:1 1 125px;width:0;min-width:0;padding:6px 10px;border:1px solid #9ab8a7;border-radius:7px}
+.rm-agreement .field-entry button[aria-pressed=true],.field-settings button{background:#15583c;color:white}
+.document-controls .modal-actions button.approve{background:#15583c!important;color:white!important}
+.document-controls .agreement-footer:has(button:nth-child(3):last-child){display:grid!important;grid-template-columns:auto 1fr 1fr;align-items:stretch;padding-inline:0!important}
+.document-controls .agreement-footer button{justify-content:center;min-width:0!important;padding:10px!important;line-height:1.35!important}
+@media(max-width:500px){
+ .document-controls .agreement-footer:has(button:nth-child(3):last-child){grid-template-columns:1fr 1fr}
+ .document-controls .agreement-footer button:first-child{grid-column:1/-1;order:3}
+}

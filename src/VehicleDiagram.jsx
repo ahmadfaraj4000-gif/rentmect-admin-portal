@@ -1,6 +1,6 @@
 import React from 'react'
 export const parts={Exterior:['Front bumper','Hood','Windshield','Roof','Rear glass','Trunk','Rear bumper','Left front door','Left rear door','Right front door','Right rear door','Wheel','Mirror'],Interior:['Dashboard','Steering wheel','Driver seat','Passenger seat','Console','Rear bench','Floor','Headliner','Door panel']}
-export function Diagram({side,marks,place}){
+export function Diagram({side,marks,place,select,selected}){
  const outside=side==='Exterior'
  return <svg className="diagram" viewBox="0 0 640 308" role="img" aria-label={side+' condition diagram. Front on left.'} onClick={e=>{
  if(!place)return
@@ -24,5 +24,5 @@ export function Diagram({side,marks,place}){
  <rect x="191" y="141" width="146" height="21" rx="10"/><rect x="394" y="65" width="116" height="173" rx="22" fill="#e0f2e7"/><path d="M393 120H510M393 180H510M478 65V238"/>
  </>}
  </g><g fontSize="19" fontWeight="600" textAnchor="middle" fill="#164632"><text x="320" y="30">Passenger side</text><text x="320" y="291">Driver side</text><text transform="translate(30,154) rotate(-90)">Front</text></g>
- {marks.map((m,i)=>m.side===side&&<g key={m.id||'draft'} transform={'translate('+m.x*6.4+' '+m.y*3.08+')'}><circle r="15" fill={m.id?'#073e27':'#087544'} stroke="white" strokeWidth="3"/><text textAnchor="middle" fontSize="15" y="5" fill="white">{m.id?i+1:'+'}</text></g>)}</svg>
+ {marks.map((m,i)=>m.side===side&&<g key={m.id||m.key||i} onClick={m.key&&select?e=>{e.stopPropagation();select(m)}:undefined} transform={'translate('+m.x*6.4+' '+m.y*3.08+')'}><circle r={selected&&selected===m.key?19:15} fill={m.id?'#073e27':'#087544'} stroke="white" strokeWidth="3"/><text textAnchor="middle" fontSize="15" y="5" fill="white">{m.id||m.key?i+1:'+'}</text></g>)}</svg>
 }

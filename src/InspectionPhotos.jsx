@@ -1,3 +1,4 @@
+import {confirmAction} from './confirmAction.js'
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import {createPortal} from 'react-dom';
@@ -184,7 +185,18 @@ const anchors={
 function VehicleInspection({client,rentalId,rental,children,close}){
   const dialog=useRef(null)
   const [stage,choose]=useState(['return_initiated','completed'].includes(rental.status)?'return':'pickup')
-  const [side,flip]=useState('Exterior'),[draft,edit]=useState(null)
+  const [side,flip]=useState('Exterior'),[drafts,update]=useState([])
+  const [selected,focus]=useState(null)
+  const draft=drafts.find(m=>m.key===selected&&m.side===side)
+  function select(m){flip(m.side);focus(m.key)}
+  function add(point){
+    const m={stage,severity:'Minor',note:'',...point,key:crypto.randomUUID()}
+    update(all=>[...all,m]);select(m)
+  }
+  function edit(mark){
+    if(!draft)return add(mark)
+    update(all=>all.flatMap(m=>m.key===selected?(mark?[mark]:[]):[m]))
+  }
   const [staffName,staff]=useState(''),[marks,set]=useState(null)
   const [busy,lock]=useState(false),[error,warn]=useState(''),[attempt,retry]=useState(0)
   const vehicle=rental.vehicle_id||rental.vehicles?.id
@@ -214,29 +226,37 @@ function VehicleInspection({client,rentalId,rental,children,close}){
   },[attempt,client,rentalId,vehicle,children])
   async function save(remove_id){
     if(busy)return
-    if(remove_id&&!confirm('Remove your inspection mark?'))return
+    if(remove_id&&!await confirmAction('Remove your inspection mark?','Remove mark','Cancel'))return
     lock(true);warn('')
     try{
-      const {data,error}=await client.rpc('staff_vehicle_inspection',{rid:rentalId,vehicle,mark:remove_id?null:draft,remove_id})
-      if(error)throw error
-      set(data);edit(null)
+      for(const item of remove_id?[null]:drafts){
+        const {key,...mark}=item||{}
+        const {data,error}=await client.rpc('staff_vehicle_inspection',{rid:rentalId,vehicle,mark:item?mark:null,remove_id})
+        if(error)throw error
+        set(data)
+        if(item)update(all=>all.filter(m=>m.key!==key))
+      }
     }catch(e){warn(e.message)}finally{lock(false)}
   }
-  function leave(){
-    if(!busy&&(!draft||confirm('Discard this unsaved mark?')))close()
+  async function leave(){
+    if(!busy&&(!drafts.length||await confirmAction('Discard unsaved inspection marks?','Discard marks')))close()
   }
   return createPortal(<dialog ref={dialog} className="vehicle-review" aria-label="Vehicle inspection" onCancel={e=>{e.preventDefault();leave()}}>
     <header><div><small>Vehicle inspection</small><h3>{rental.vehicles?.name||'Assigned vehicle'} {rental.vehicles?.plate_number}</h3></div>
       <button type="button" disabled={busy} onClick={leave}>Close inspection</button>
     </header>
     {children||<>
-      <div className="vi-switch">{['pickup','return','customer'].map(k=><button key={k} type="button" aria-pressed={stage===k} disabled={busy||!!draft} onClick={()=>{choose(k);flip('Exterior')}}>{k==='pickup'?'Pickup':k==='return'?'Return':'Customer report'}</button>)}</div>
+      <div className="vi-switch">{['pickup','return','customer'].map(k=><button key={k} type="button" aria-pressed={stage===k} disabled={busy||!!drafts.length} onClick={()=>{choose(k);flip('Exterior')}}>{k==='pickup'?'Pickup':k==='return'?'Return':'Customer report'}</button>)}</div>
       {error&&<p role="alert">{error} <button type="button" onClick={()=>retry(attempt+1)}>Retry</button></p>}
       {staffName&&(stage==='customer'?<CustomerPickupReport client={client} rentalId={rentalId}/>:<>
-        {marks&&<section className="vi-map">
-          <div className="vi-switch">{['Exterior','Interior'].map(s=><button type="button" key={s} aria-pressed={s===side} disabled={busy||!!draft} onClick={()=>flip(s)}>{s}</button>)}</div>
+        {marks&&<section className="vi-map"><div className="vi-visual">
+          <div className="vi-switch">{['Exterior','Interior'].map(s=><button type="button" key={s} aria-pressed={s===side} disabled={busy} onClick={()=>flip(s)}>{s}</button>)}</div>
           {writable&&<p>Tap the vehicle or choose a part to record damage.</p>}
-          <Diagram side={side} marks={draft?[...active,draft]:active} place={writable&&!busy?p=>edit({...draft,stage,severity:draft?.severity||'Minor',note:draft?.note||'',...p}):null}/>
+          <Diagram side={side} marks={[...active,...drafts]} place={writable&&!busy?add:null} select={!busy?select:null} selected={selected}/>
+          </div><div className="vi-details">
+          {writable&&<h3>Damage marks</h3>}
+          {!!drafts.length&&<><p>Tap another spot to add a mark. Each mark needs a note.</p>
+            <div className="vi-list">{drafts.map((m,i)=><button key={m.key} type="button" disabled={busy} aria-pressed={draft===m} onClick={()=>select(m)}>{active.length+i+1}. {m.area}{m.note.trim()?' ✓':' · Needs note'}</button>)}</div></>}
           {writable&&<label>Vehicle part<select disabled={busy} value={draft?.area||''} onChange={e=>{
             const area=e.target.value,[x,y]=anchors[side][parts[side].indexOf(area)]
             edit({stage,side,severity:'Minor',note:'',...draft,area,x,y})
@@ -246,14 +266,14 @@ function VehicleInspection({client,rentalId,rental,children,close}){
           {draft&&<div className="vi-editor">
             <label>Severity<select disabled={busy} value={draft.severity} onChange={e=>edit({...draft,severity:e.target.value})}>{['Minor','Moderate','Severe'].map(v=><option key={v}>{v}</option>)}</select></label>
             <label>Damage notes<textarea disabled={busy} value={draft.note} maxLength={1000} placeholder="Describe the damage" onChange={e=>edit({...draft,note:e.target.value})}/></label>
-            <div><button type="button" className="vi-save" disabled={busy||!draft.note.trim()} onClick={()=>save(null)}>Save mark</button>
-            <button type="button" disabled={busy} onClick={()=>edit(null)}>Cancel</button></div>
+            <button type="button" disabled={busy} onClick={()=>edit(null)}>Remove draft</button>
           </div>}
+          {!!drafts.length&&<button type="button" className="vi-save" disabled={busy||drafts.some(m=>!m.note.trim())} onClick={()=>save(null)}>{drafts.length===1?'Save mark':'Save all marks ('+drafts.length+')'}</button>}
           <div aria-live="polite">{active.map((m,i)=>m.side===side&&<article key={m.id}>
             <strong>{i+1}. {m.area} · {m.severity}</strong><p>{m.note}</p><small>{m.staff} · {new Date(m.created_at).toLocaleString()}</small>
-            {m.mine&&writable&&<button type="button" disabled={busy||!!draft} onClick={()=>save(m.id)}>Remove mark</button>}
+            {m.mine&&writable&&<button type="button" disabled={busy||!!drafts.length} onClick={()=>save(m.id)}>Remove mark</button>}
           </article>)}</div>
-        </section>}
+        </div></section>}
         <PhotoStage key={stage} {...{client,rentalId,staffName,stage}} onBusy={lock}/>
       </>)}
       <footer><a href="?tab=vehicles&addVehicle=1" target="_blank" rel="noreferrer">+ Add new vehicle</a><small>Opens Fleet in a new tab. This rental stays assigned to its current vehicle.</small></footer>

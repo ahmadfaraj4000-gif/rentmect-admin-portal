@@ -1,3 +1,4 @@
+import {confirmAction} from '../confirmAction.js'
 import React,{useState} from 'react'
 import './services.css'
 
@@ -67,7 +68,7 @@ export default function Services({client,rental,admin=false,mode,onDrivers,count
       const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=k+'.'+d[k].split('.').pop();a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)
     })}>Download {fields[k].toLowerCase()}</button>)}
     <div className="rs-actions">{status==='pending'&&[true,false].map(approve=><button className={approve?'':'rs-reject'} type="button"  disabled={busy} key={String(approve)} onClick={()=>run(async()=>{
-      if(!confirm(approve?'License, eligibility and coverage verified? Approve this driver?':'Reject this driver?'))return
+      if(!await confirmAction(approve?'License, eligibility and coverage verified? Approve this driver?':'Reject this driver?',approve?'Approve driver':'Reject driver','Cancel'))return
       await result(client.rpc('review_rental_driver',{driver:id,approve}));await load()
     })}>{approve?'Approve driver':'Reject driver'}</button>)}</div></>}
    </article>)}

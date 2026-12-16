@@ -5,7 +5,7 @@ import DocumentPreview from './DocumentPreview.jsx'
 import {result,upload} from './Services.jsx'
 const eastern=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York'}).format(new Date())
 const when=v=>new Date(v).toLocaleString('en-US',{timeZone:'America/New_York'})
-export default function Packet({rental:r,client,tab,invoices,header,previewHost,onOpen,tools}){
+export default function Packet({editing,completedCopy,rental:r,client,tab,invoices,header,previewHost,onOpen,tools}){
  const rid=r.id,aff=tab==='affidavit',vehicle=r.vehicles||{},profile=r.profiles||{}
  const [fields,fill]=useState({'Date prepared':eastern(),Renter:r.customer_name_snapshot||profile.full_name||'',Address:profile.address||'',
   Phone:r.customer_phone_snapshot||profile.phone||'',Vehicle:vehicle.name||'',Plate:vehicle.plate_number||'',VIN:vehicle.vin||'',
@@ -45,7 +45,7 @@ export default function Packet({rental:r,client,tab,invoices,header,previewHost,
   }
   if(!row.agreement_snapshot)throw Error('Signed snapshot unavailable.')
   const signature=/Drawn Signature Image:\s*(data:image\/png;base64,[A-Za-z0-9+/=]+)/.exec(row.agreement_snapshot)?.[1]
-  return pdf.textDocument(doc.label,printableSnapshot(row.agreement_snapshot,row.signed_at||row.agreement_signed_at).replace(/Drawn Signature Image:[^\n]*/g,''),signature)
+  return pdf.textDocument(doc.label,printableSnapshot(completedCopy&&row.agreement_snapshot===r.agreement_snapshot?completedCopy:row.agreement_snapshot,row.signed_at||row.agreement_signed_at).replace(/Drawn Signature Image:[^\n]*/g,''),signature)
  }
  async function prepare(items,save=false){
   const pdf=await import('./packetPdf.js')
@@ -70,7 +70,7 @@ export default function Packet({rental:r,client,tab,invoices,header,previewHost,
  const valid=['Renter','Vehicle','Pickup','Return','Incident date and time','Facts'].every(k=>fields[k].trim())
  function select(ids){choose(ids);view(null);accept(false)}
  const single=list.find(d=>selected.length===1&&selected.includes(d.id)&&!d.path&&d.kind!=='affidavit')
- const trigger=<button type="button" className="packet-trigger" aria-expanded={open} disabled={busy} onClick={()=>{accept(false);view(null);open?show(false):run(load)}}>{open?'Hide document list':'Print all documents / sign copies'}</button>
+ const trigger=<button type="button" className="packet-trigger" aria-expanded={open} disabled={busy||editing} onClick={()=>{accept(false);view(null);open?show(false):run(load)}}>{open?'Hide document list':'Print all documents / sign copies'}</button>
  return <>{header?createPortal(trigger,header):trigger}
  <section hidden={!aff&&!open&&!busy&&!file&&!error} className="rental-service rs-packet"  onKeyDown={e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT')e.preventDefault()}}>
   {aff&&!open&&<div role="tabpanel" id="panel-affidavit" aria-labelledby="tab-affidavit">
