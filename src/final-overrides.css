@@ -10553,3 +10553,8 @@ input[type="radio"] {
 @media(max-width:620px){
   .toll-work-item .toll-card-actions > button {width:fit-content!important;min-width:0;max-width:100%;padding-inline:9px}
 }
+
+@media(max-width:600px){
+  .document-tabs button[role=tab]{min-width:0;font-size:13px;padding:8px 3px;overflow-wrap:anywhere;line-height:1.25}
+  .document-tabs button[role=tab] svg{display:none}
+}
