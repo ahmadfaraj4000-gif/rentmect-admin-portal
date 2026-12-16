@@ -1,3 +1,4 @@
+import {TollBalance} from './TollBalance.jsx'
 import {AgreementEditor,useAgreementFields} from './AgreementFields.jsx'
 import {rentalRate,fieldCopy} from './lib/fieldCopy.js'
 import {confirmAction} from './confirmAction.js'
@@ -5133,7 +5134,7 @@ function TollsTab({ notify, canCharge, onOpenRental, onChargeCreated }) {
     if (verificationNote.length < 1) return notify('Explain how you verified the rental.');
 
     setBusy(`assign_rental:${transaction.id}`);
-    const { error } = await supabase.rpc('admin_assign_tollspot_transaction_to_rental', {
+    const { data: assigned, error } = await supabase.rpc('admin_assign_tollspot_transaction_to_rental', {
       p_transaction_id: transaction.id,
       p_rental_id: rentalId,
       p_verification_note: verificationNote,
@@ -5147,7 +5148,7 @@ function TollsTab({ notify, canCharge, onOpenRental, onChargeCreated }) {
 
     const selected = rentals.find((rental) => rental.id === rentalId);
     onChargeCreated();
-    notify(`${money(transaction.total_amount)} toll assigned to ${selected?.profiles?.full_name || selected?.profiles?.email || 'the selected customer'} and added as a pending rental charge.`, 'success');
+    notify(`Toll assigned to ${selected?.profiles?.full_name || selected?.profiles?.email || 'the selected customer'}. ${assigned?.status==='ignored'?'No balance due.':'See Charges for the amount after any package credit.'}`, 'success');
     setRentalReviewId('');
     setRentalSelections((current) => ({ ...current, [transaction.id]: '' }));
     setRentalVerificationNotes((current) => ({ ...current, [transaction.id]: '' }));
@@ -9041,9 +9042,8 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
       <div className="rental-card-left-column">
         <RentalLedger onTabChange={setLedgerTab} id={`ledger-${rental.id}`} payments={<>{flexibleReadError && <p role="alert">Allocated payment history could not load: {flexibleReadError} <button type="button" onClick={refreshFlexibleState}>Retry</button></p>}<RentalPaymentHistory compact payments={paymentHistory} rental={rental} allocations={depositAllocations} onReceiptAction={recordExternalTollPayment ? async (id, form, action) => { const result = await recordExternalTollPayment(rental.id, id, form, action); await refreshFlexibleState(); return result; } : null} canRefund={Boolean(refundRentalPayment)} /></>}
           charges={<>
-          {servicesEnabled && ledgerTab === 'charges' && <React.Suspense fallback={null}><Services key={rental.id} client={supabase} rental={rental} mode="tolls" admin/></React.Suspense>}
             {rentalReviewEnabled && ledgerTab === 'charges' && <RentalTools mode="tolls" />}
-            <RentalChargeManager ledger rental={rental} depositAllocations={depositAllocations} charges={trueAdditionalCharges} onReceivePayment={rental.status === 'completed' && recordExternalTollPayment ? openReceivePayment : null} serviceFees={serviceFees} addRentalCharge={addRentalCharge} changeAdditionalCharge={changeAdditionalCharge} waiveRentalCharge={waiveRentalCharge} chargeRentalSavedCard={chargeRentalSavedCard} recordExternalRentalCharge={recordExternalRentalCharge} recordExternalTollPayment={recordExternalTollPayment} sendPaymentLink={(charge) => setContactModal({ charge })}  notify={notify} /></>} activity={<details className="rental-card-activity" open={activityOpen} onToggle={event => setActivityOpen(event.currentTarget.open)}>
+            <RentalChargeManager ledger packages={servicesEnabled} rental={rental} depositAllocations={depositAllocations} charges={trueAdditionalCharges} onReceivePayment={rental.status === 'completed' && recordExternalTollPayment ? openReceivePayment : null} serviceFees={serviceFees} addRentalCharge={addRentalCharge} changeAdditionalCharge={changeAdditionalCharge} waiveRentalCharge={waiveRentalCharge} chargeRentalSavedCard={chargeRentalSavedCard} recordExternalRentalCharge={recordExternalRentalCharge} recordExternalTollPayment={recordExternalTollPayment} sendPaymentLink={(charge) => setContactModal({ charge })}  notify={notify} /></>} activity={<details className="rental-card-activity" open={activityOpen} onToggle={event => setActivityOpen(event.currentTarget.open)}>
       <summary><span><History size={15}/> Extension &amp; rental activity</span><em>{rentalExtensions.length + rentalReports.length + stepCompletions.length + activityEvents.length}{activityPage.more ? '+' : ''} items</em><ChevronDown size={16}/></summary>
       <div className="rental-card-activity-body"><RentalPricingHistory account={rentalAccount} formatDate={formatEasternDateTime} />
         {(activeEmergencyException || stepCompletions.length > 0) && <div className="admin-completion-badges">
@@ -10780,7 +10780,7 @@ function ManualChargeDialog({rental,close,saving,children}) {
   </div>,document.body)
 }
 
-function RentalChargeManager({ depositAllocations = [], rental, charges = [], serviceFees = [], addRentalCharge, changeAdditionalCharge, waiveRentalCharge, chargeRentalSavedCard, recordExternalRentalCharge, recordExternalTollPayment, sendPaymentLink, notify, compact = false, ledger = false, onReceivePayment }) {
+function RentalChargeManager({ packages, depositAllocations = [], rental, charges = [], serviceFees = [], addRentalCharge, changeAdditionalCharge, waiveRentalCharge, chargeRentalSavedCard, recordExternalRentalCharge, recordExternalTollPayment, sendPaymentLink, notify, compact = false, ledger = false, onReceivePayment }) {
   const [chargeAction, setChargeAction] = useState(null);
   const [chargeFilter, setChargeFilter] = useState('outstanding');
   const [open, setOpen] = useState(false);
@@ -10806,7 +10806,32 @@ function RentalChargeManager({ depositAllocations = [], rental, charges = [], se
     });
   }
 
+  const [plan,setPlan] = useState('')
+  const [quote,setQuote] = useState(null)
+  useEffect(() => {
+    if (!plan) return
+    let active = true
+    async function readPrice() {
+      try {
+        const {data,error} = await supabase.rpc('rental_toll_plan',{rid:rental.id})
+        if (error || !data?.prices) throw Error()
+        if (active) setQuote(data)
+      } catch {
+        if (active) setChargeError('Could not load package prices. Select the package again to retry.')
+      }
+    }
+    readPrice()
+    return () => { active=false }
+  },[plan,rental.id,rental.billable_days,rental.return_date,rental.pickup_date])
+  const planError = !plan || !quote ? '' : quote.name ? 'This rental already has a toll package.' :
+    plan==='Weekly' && quote.days!==7 ? `Weekly requires exactly 7 rental days. This rental has ${quote.days}. Choose Daily or Whole rental.` :
+    !quote.eligible ? 'Packages can only be added before pickup with no checkout in progress.' :
+    !(quote.prices[plan]>0) ? 'This package is unavailable.' : ''
+  const price = quote?.prices?.[plan]
   function chooseInternalTemplate(templateId) {
+    setChargeError('')
+    setQuote(null)
+    setPlan(templateId.startsWith('package:') ? templateId.slice(8) : '')
     const template = agreementTemplates.find((item) => item.id === templateId)
       || purchaseTemplates.find((item) => item.id === templateId)
       || serviceFees.find((fee) => `service:${fee.id}` === templateId);
@@ -10828,13 +10853,14 @@ function RentalChargeManager({ depositAllocations = [], rental, charges = [], se
   const [chargeError,setChargeError]=useState('')
   async function closeManualCharge(){
     if(saving)return
-    if((form.name||form.description||form.amount!==''||form.chargeType!=='toll'||!form.taxable)&&
+    if((plan||form.name||form.description||form.amount!==''||form.chargeType!=='toll'||!form.taxable)&&
         !await confirmAction('Discard this unsaved charge?','Discard charge'))return
     cancelManualCharge()
   }
 
   function cancelManualCharge() {
     if (saving) return;
+    setPlan('');setQuote(null);
     setChargeError('');
     setForm({ name: '', chargeType: 'toll', amount: '', taxable: true, description: '' });
     setOpen(false);
@@ -10843,6 +10869,20 @@ function RentalChargeManager({ depositAllocations = [], rental, charges = [], se
   async function submit(event) {
     event.preventDefault();
     if(saving)return
+    if(plan){
+      if(!quote || planError || chargeError)return
+      setSaving(true)
+      try {
+        const {data,error}=await supabase.rpc('rental_toll_plan',{rid:rental.id,choice:plan,expected:price})
+        if(error||!data?.name)throw Error()
+        cancelManualCharge()
+        window.dispatchEvent(new Event('rental-charge-added'))
+        notify?.('Toll package added to the rental. Credit starts when paid.', 'success')
+      } catch {
+        setChargeError('Could not confirm this package. Check Charges and refresh the rental before trying again.')
+      } finally { setSaving(false) }
+      return
+    }
     if(!form.name.trim()||!(Number(form.amount)>=0.5))return setChargeError('Enter a charge name and an amount of at least $0.50.')
     setChargeError('')
     setSaving(true)
@@ -10884,7 +10924,7 @@ function RentalChargeManager({ depositAllocations = [], rental, charges = [], se
       if (charge.included_in_initial_payment || !['pending', 'failed', 'checkout_open'].includes(charge.status) || !waiveRentalCharge) return null;
       return <div className="row-actions charge-row-tools">
         <button type="button" disabled={Boolean(waivingId)} onClick={() => waiveCharge(charge)}>{waivingId === charge.id ? 'Waiving…' : 'Waive remaining'}</button>
-        {changeAdditionalCharge && editableCharge(charge) && <>
+        {changeAdditionalCharge && charge.charge_type!=='toll_package' && editableCharge(charge) && <>
           <button type="button" className="charge-icon" title="Edit charge" aria-label={`Edit ${charge.name}`} disabled={Boolean(waivingId)} onClick={() => setChargeAction({ charge, action: 'edit' })}><Pencil size={28}/></button>
           <button type="button" className="charge-icon delete-charge" title="Delete charge" aria-label={`Delete ${charge.name}`} disabled={Boolean(waivingId)} onClick={() => setChargeAction({ charge, action: 'delete' })}><X size={28} viewBox="4 4 16 16"/></button>
         </>}
@@ -10903,9 +10943,10 @@ function RentalChargeManager({ depositAllocations = [], rental, charges = [], se
 
   function renderChargeRow(charge) {
     const providerToll = charge.charge_type === 'toll' && charge.source_type === 'tollspot';
+    const covered = providerToll && charge.status==='waived' && charge.description?.includes('package credit')
     const importedLane = providerToll && charge.source_reference?.startsWith('ezpass-ny-');
     return <div className="extension-action-row manual-charge-row" key={charge.id}>
-      <div><span>{providerToll ? `Toll · ${charge.name}` : charge.name} • {charge.payment_provider === 'deposit' ? 'Paid from deposit' : prettyStatus(charge.status)}</span><small>{prettyStatus(charge.charge_type)} • {money(charge.amount)}{Number(charge.tax_amount) > 0 ? ` + ${money(charge.tax_amount)} tax` : ''} • {money(charge.total_amount)} total · {money(chargeRemaining(charge))} remaining</small>{providerToll && <small>{importedLane ? `E-ZPass NY · Lane ${charge.source_reference.slice('ezpass-ny-'.length)}` : `TollSpot${charge.source_reference ? ' · ' + charge.source_reference : ''}`}{charge.created_at && ` · Added ${formatEasternDateTime(charge.created_at)}`}</small>}{charge.last_admin_charge_error && <small className="form-error">Last card attempt: {charge.last_admin_charge_error}</small>}</div>
+      <div><span>{providerToll ? `Toll · ${charge.name}` : charge.name} • {covered ? 'Covered by toll package' : charge.payment_provider === 'deposit' ? 'Paid from deposit' : prettyStatus(charge.status)}</span><small>{prettyStatus(charge.charge_type)} • {money(charge.amount)}{Number(charge.tax_amount) > 0 ? ` + ${money(charge.tax_amount)} tax` : ''} • {money(charge.total_amount)} total · {money(chargeRemaining(charge))} remaining</small>{(charge.charge_type==='toll_package'||(providerToll&&charge.description?.includes('package credit')))&&<small>{charge.description}</small>}{providerToll && <small>{importedLane ? `E-ZPass NY · Lane ${charge.source_reference.slice('ezpass-ny-'.length)}` : `TollSpot${charge.source_reference ? ' · ' + charge.source_reference : ''}`}{charge.created_at && ` · Added ${formatEasternDateTime(charge.created_at)}`}</small>}{charge.last_admin_charge_error && <small className="form-error">Last card attempt: {charge.last_admin_charge_error}</small>}</div>
       {renderChargeActions(charge)}
     </div>;
   }
@@ -10928,6 +10969,7 @@ function RentalChargeManager({ depositAllocations = [], rental, charges = [], se
       {ledger && outstandingTotal > 0 && onReceivePayment && <button type="button" className="approve charge-all-addons" onClick={() => onReceivePayment()}><CreditCard size={15}/> Take Payment</button>}
       {!ledger && collectible.length > 0 && chargeRentalSavedCard && <button type="button" className="approve charge-all-addons" disabled={Boolean(collectionCharges || waivingId)} onClick={() => onReceivePayment ? onReceivePayment(collectible.map(c => c.id)) : setCollectionCharges(collectible)}><CreditCard size={15}/>{onReceivePayment ? 'Take Payment' : `Charge all · ${money(outstandingTotal)}`}</button>}
     </div>
+    {ledger && <TollBalance client={supabase} charges={charges} money={money}/>}
     {!ledger && recordExternalTollPayment && charges.some(charge => charge.charge_type === 'toll') && <div className="row-actions"><button type="button" className="approve" disabled={Boolean(collectionCharges || waivingId || externalCharge)} onClick={() => onReceivePayment ? onReceivePayment(collectible.filter(c => c.charge_type === 'toll').map(c => c.id)) : setExternalTollsOpen(true)}><Banknote size={15}/> Record toll payment</button></div>}
     {charges.length === 0 && <small>No booking-specific charges. Add one to email the billing link automatically, send it by text, or charge the saved card.</small>}
     {ledger && <><label className="rental-ledger-charge-filter">Show charges<select value={chargeFilter} onChange={e => setChargeFilter(e.target.value)}><option value="outstanding">Outstanding</option><option value="paid">Paid / partially paid</option><option value="waived">Waived</option><option value="all">All history</option></select></label>{charges.filter(c => chargeFilter === 'all' || (chargeFilter === 'outstanding' ? chargeRemaining(c) > 0 : chargeFilter === 'paid' ? chargePaid(c) > 0 : c.status === 'waived')).sort((a,b) => Number(chargeRemaining(b) > 0) - Number(chargeRemaining(a) > 0) || String(b.created_at || '').localeCompare(String(a.created_at || ''))).map(renderChargeRow)}</>}
@@ -10992,14 +11034,26 @@ function RentalChargeManager({ depositAllocations = [], rental, charges = [], se
     </>}
     {open && <ManualChargeDialog rental={rental} saving={saving} close={closeManualCharge}>
     <form id={`manual-charge-${rental.id}`} className="portal-form rental-charge-form" onSubmit={submit} aria-busy={saving}>
-      <label className="full-field internal-fee-template-field"><span>Quick charge / Rental agreement fee</span><select defaultValue="" onChange={(event) => chooseInternalTemplate(event.target.value)}><option value="">Choose an agreement charge…</option><optgroup label="Rental agreement fees">{agreementTemplates.map((template) => <option key={template.id} value={template.id}>{template.name} — {template.pricingLabel || money(template.amount)}</option>)}</optgroup><optgroup label="Purchases">{purchaseTemplates.map((template) => <option key={template.id} value={template.id}>{template.name} — {template.pricingLabel}</option>)}</optgroup>{serviceFees.length > 0 && <optgroup label="Saved internal fees">{serviceFees.map((fee) => <option key={fee.id} value={`service:${fee.id}`}>{fee.name} — {money(fee.amount)}</option>)}</optgroup>}</select><small>Fixed agreement fees fill automatically. Variable or actual-cost items require the documented amount.</small></label>
+      <label className="full-field internal-fee-template-field"><span>Quick charge / Rental agreement fee</span><select disabled={saving} defaultValue="" onChange={(event) => chooseInternalTemplate(event.target.value)}><option value="">Choose a charge…</option>
+      {packages && <optgroup label="Toll packages">
+        <option value="package:Whole rental">Whole rental toll package — $99.99</option>
+        <option value="package:Daily">Daily toll package — $9.99/day</option>
+        <option value="package:Weekly">Weekly toll package — $24.99 · 7 days only</option>
+      </optgroup>}<optgroup label="Rental agreement fees">{agreementTemplates.map((template) => <option key={template.id} value={template.id}>{template.name} — {template.pricingLabel || money(template.amount)}</option>)}</optgroup><optgroup label="Purchases">{purchaseTemplates.map((template) => <option key={template.id} value={template.id}>{template.name} — {template.pricingLabel}</option>)}</optgroup>{serviceFees.length > 0 && <optgroup label="Saved internal fees">{serviceFees.map((fee) => <option key={fee.id} value={`service:${fee.id}`}>{fee.name} — {money(fee.amount)}</option>)}</optgroup>}</select>{!plan&&<small>Fixed agreement fees fill automatically. Variable or actual-cost items require the documented amount.</small>}</label>
+      {plan ? <section className="toll-credit-panel" aria-live="polite">
+        {planError ? <p className="form-error" role="alert">{planError}</p> : quote ? <>
+          <header>{plan} toll package · {quote.days} rental {quote.days===1?'day':'days'}</header>
+          <strong>{plan==='Daily' && `$9.99 × ${quote.days} = `}{money(price)} total</strong>
+          <small>After payment, matched tolls use this balance. Only excess tolls and one $9.99 fee per rental are added.</small>
+        </> : !chargeError && 'Checking rental days and price…'}
+      </section> : <>
       <label className="charge-name-field"><span>Charge</span><input value={form.name} onChange={(event) => setForm({ ...form, name: limitText(event.target.value, 120) })} placeholder="Toll, cleaning, child seat…" required /></label>
       <label className="charge-type-field"><span>Type</span><select value={form.chargeType} onChange={(event) => chooseChargeType(event.target.value)}>{!standardChargeTypes.has(form.chargeType) && <option value={form.chargeType}>{prettyStatus(form.chargeType)}</option>}<option value="toll">Toll</option><option value="add_on">Add-on</option><option value="cleaning">Cleaning</option><option value="late_fee">Late fee — fixed $25</option><option value="late_rental_day">Late day — whole rental day</option><option value="damage">Damage</option><option value="other">Other</option></select></label>
       <label className="charge-amount-field"><span>Amount</span><MoneyInput type="number" min="0.50" step="0.01" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} required /></label>
       <label className="charge-description-field"><span>Description</span><input value={form.description} onChange={(event) => setForm({ ...form, description: limitText(event.target.value, 300) })} /></label>
-      <label className="checkbox-row"><input type="checkbox" checked={form.taxable} onChange={(event) => setForm({ ...form, taxable: event.target.checked })}/> Apply CT sales tax</label>
+      <label className="checkbox-row"><input type="checkbox" checked={form.taxable} onChange={(event) => setForm({ ...form, taxable: event.target.checked })}/> Apply CT sales tax</label></>}
       {chargeError&&<p className="form-error full-field" role="alert">{chargeError}</p>}
-      <div className="manual-charge-actions"><button type="button" disabled={saving} onClick={closeManualCharge}>Cancel</button><button type="submit" className="approve" disabled={saving}>{saving ? 'Adding…' : 'Apply charge to this rental'}</button></div>
+      <div className="manual-charge-actions"><button type="button" disabled={saving} onClick={closeManualCharge}>Cancel</button><button type="submit" className="approve" disabled={saving || Boolean(plan && (!quote || planError || chargeError))}>{saving ? 'Adding…' : 'Apply charge to this rental'}</button></div>
     </form></ManualChargeDialog>}
     {externalCharge && <ChargeExternalPaymentModal rental={rental} charge={externalCharge} onCancel={() => setExternalCharge(null)} onConfirm={async (payment) => {
       const recorded = await recordExternalRentalCharge?.(externalCharge, payment);
