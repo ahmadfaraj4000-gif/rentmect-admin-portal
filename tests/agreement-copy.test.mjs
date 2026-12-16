@@ -40,3 +40,23 @@ test('unsigned print keeps the paper signature lines and omits electronic signin
   assert.match(html, /Renter Signature: ___.*Date: ___/);
   assert.doesNotMatch(html, /Signed Snapshot Generated|Signature Entry Method|Electronic renter signature/);
 });
+
+import {fillAddendum} from '../src/workspace/addendum.js'
+import {printableSnapshot} from '../src/lib/agreementCopy.js'
+test('repeat signed values below the original header on paper, electronic and legacy copies',()=>{
+ const details='AUTO-FILLED RENTAL DETAILS\nRenter Name: Sam Example\nTyped Signature: Sam Example\nVIN: TESTVIN\nSecurity Deposit: $321.00\nPickup Date/Time: Dec 15 at noon\nSigned Snapshot Generated: Dec 14\n----------------------\n'
+ for(const paper of [true,false]){
+  const filled=fillAddendum(AGREEMENT_TEXT,details,{starting_mileage:233},{},{paper,travel:'Prohibited',drivers:[{name:'Verified',status:'Approved',license:'AB1'},{name:'Unauthorised',status:'pending'}]})
+  assert.match(filled,/Full Legal Name: Sam Example/)
+  assert.match(filled,/OUT-OF-STATE TRAVEL\nProhibited/)
+  assert.match(filled,/Verified · License AB1/)
+  assert.doesNotMatch(filled,/Unauthorised/)
+  assert.match(filled,paper?/Renter Signature: ___/:/Renter Signature: Sam Example · Dec 14/)
+  assert.equal(agreementMarkup(details+filled,null,paper).split('TESTVIN').length,3)
+ }
+ const original=details+AGREEMENT_TEXT
+ assert.match(printableSnapshot(original),/Full Legal Name: Sam Example/)
+ assert.match(agreementMarkup(original),/Security Deposit: \$321.00/)
+ assert.match(agreementMarkup(original),/Rental Start Date: Dec 15 at noon/)
+ assert.ok(original.includes('Full Legal Name: ___'))
+})

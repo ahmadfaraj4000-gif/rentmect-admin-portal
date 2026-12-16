@@ -13,8 +13,8 @@ import React from 'react'; import {createRoot} from 'react-dom/client';
 import DrivingIncidents from '../src/DrivingIncidents'; import UndoReturn from '../src/UndoReturn';
 import RemoveUnusedRental from '../src/RemoveUnusedRental'; import InspectionPhotos from '../src/InspectionPhotos';
 import '../src/styles.css'; import '../src/final-overrides.css';
-const rental={id:'r1',profiles:{full_name:'Fixture Renter'},vehicles:{name:'Fixture Car'},pickup_date:'2026-11-20',return_date:'2026-11-23',return_time:'2:00 PM'};
-const photos=Array.from({length:12},(_,i)=>({folder:'r1/pickup',name:'Jennifer-'+i+'.png',created_at:'2026-11-23'})); const incidents=[];
+const rental={id:'r1',vehicle_id:'v1',profiles:{full_name:'Fixture Renter'},vehicles:{name:'Fixture Car'},pickup_date:'2026-11-20',return_date:'2026-11-23',return_time:'2:00 PM'};
+const photos=Array.from({length:12},(_,i)=>({folder:'r1/pickup',name:'Jennifer-'+i+'.png',created_at:'2026-11-23'})); const incidents=[],marks=[];
 window.reads=[];
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const client={rpc:async(name,args)=>{
@@ -22,6 +22,10 @@ const client={rpc:async(name,args)=>{
  if(name==='record_rental_driving_incident'){incidents.push({incident_reference:args.p_reference,peak_mph:args.p_peak_mph});return {data:{requires_review:true,count:1}};}
  if(name==='delete_unused_rental')return {data:'delete'};
  if(name==='undo_rental_return')return {data:args.p_code==='test-ok'?{status:'reversed',origin_tab:window.originTab}:{error:'Incorrect return recovery code.'}};
+ if(name==='staff_vehicle_inspection'){
+  if(args.mark)marks.push({...args.mark,id:'m'+marks.length,created_at:new Date().toISOString(),staff:'Test'})
+  return {data:[...marks]}
+ }
  if(name==='rental_operations_staff_name')return {data:'Jennifer'};
  if(name==='rental_balance_statement')return {data:{recipient:'renter@example.invalid',due:10,statement:'Additional charge $10.00'}};
  if(name==='email_rental_balance_statement')return {data:'job1'};
@@ -35,7 +39,7 @@ storage:{from:()=>({
 })}};
 function Removal(){const [open,setOpen]=React.useState(false);return open?<RemoveUnusedRental client={client} rental={rental} onClose={()=>setOpen(false)} onComplete={value=>{window.removed=value;setOpen(false)}}/>:<button onClick={()=>setOpen(true)}>Delete unused rental</button>;}
 createRoot(document.querySelector('#root')).render(<main><h1>Fixture rental</h1><div style={{height:'80vh'}}/><UndoReturn client={client} rental={rental} onComplete={tab=>window.undo=tab}/>
-<Removal/><InspectionPhotos client={client} rentalId="r1"/><DrivingIncidents client={client} rentalId="r1"/></main>);`);
+<Removal/><InspectionPhotos rental={rental} client={client} rentalId="r1"/><DrivingIncidents client={client} rentalId="r1"/></main>);`);
 const server = spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port',String(port),'--strictPort'],{stdio:['ignore','pipe','pipe']});
 let browser;
 try {
@@ -85,11 +89,11 @@ try {
     await view.nth(9).waitFor();
 
     assert.equal(await view.count(),10);
-    assert.deepEqual(await page.evaluate(()=>window.reads.filter(Array.isArray)),[['list','r1/pickup',0,11],['list','r1/return',0,11]]);
+    assert.deepEqual(await page.evaluate(()=>window.reads.filter(Array.isArray)),[['list','r1/pickup',0,11]]);
     assert.equal(images.length,0);
 
     await view.nth(9).click();
-    await page.getByRole('dialog').getByRole('img').waitFor();
+    await page.locator('dialog.inspection-photo-dialog img').waitFor();
     await page.waitForFunction(()=>document.querySelector('dialog img')?.naturalWidth>0);
     await page.waitForFunction(()=>Object.keys(window.timings).length===2);
     const timings=await page.evaluate(()=>window.timings);
@@ -98,6 +102,18 @@ try {
     await page.waitForFunction(()=>document.querySelector('dialog img')?.naturalWidth>0);
     assert.equal(images.length,2);
     await button('Close photo').click();
+    const modal=page.getByRole('dialog',{name:'Vehicle inspection photos'})
+    for(const side of ['Exterior','Interior']){
+      await button(side).click()
+      await modal.locator('svg.diagram').click()
+      await modal.getByLabel('Damage notes').fill('Mark on '+side)
+      await button('Save mark').click()
+      await modal.getByText('Mark on '+side).waitFor()
+    }
+    assert.ok(await modal.evaluate(d=>d.scrollWidth<=d.clientWidth+1))
+    await modal.screenshot({path:'/tmp/inspection-'+width+'.png'})
+    await button('Return').click()
+    assert.equal(await modal.locator('article').count(),0)
     const returns=page.getByRole('region',{name:'Return photos'});
     const picker=page.waitForEvent('filechooser');
     await returns.getByRole('button',{name:'Add return photos'}).click();
@@ -105,6 +121,7 @@ try {
     await returns.getByRole('button',{name:'View photo'}).waitFor();
     assert.equal(images.length,2,'upload refresh must only read metadata');
     console.log(width,'metadata page',timings['Vehicle inspection photos'],'ms, selected image',timings['View photo'],'ms including 500 ms simulated response');
+    await button('Close inspection').click()
     await page.getByText('Driving incidents',{exact:true}).click();
     await page.getByLabel('Incident report or trip event ID').fill('trip-01');
     await page.getByLabel('Peak speed (mph)').fill('102');

@@ -10,7 +10,7 @@ await writeFile(module,source.replace("createRoot(document.getElementById('root'
 await writeFile(folder+'/index.html','<meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div><script type="module" src="./test.jsx"></script>');
 await writeFile(folder+'/test.jsx',`import React,{useState} from 'react';import{createRoot}from'react-dom/client';import{Rentals}from'../src/.workflow-browser.jsx';
 import{DraftOwnerContext}from'../src/useTaskDraft.js';
-const rows=Array.from({length:25},(_,i)=>({id:'rental-'+i,user_id:'customer-'+i,vehicle_id:'car-'+i,vehicle_name:'Audi Q5 #'+(225+i),customer_name:'Test Customer '+i,status:'documents_needed',payment_status:'pending',deposit_status:'pending',rental_total:173.8,security_deposit:600,pickup_date:'2026-11-13',pickup_time:'8:00 PM',return_date:'2026-11-15',return_time:'8:00 PM',card:{rental:{agreement_signed:true,profiles:{phone_verified:true,identity_verification_status:'pending'}},documents:[{id:'license-'+i,user_id:'customer-'+i,rental_id:'rental-'+i,document_type:'license',status:'approved',created_at:'2026-11-13'}],completion_scopes:[]}}));
+const rows=Array.from({length:25},(_,i)=>({id:'rental-'+i,user_id:'customer-'+i,vehicle_id:'car-'+i,vehicle_name:'Audi Q5 #'+(225+i),customer_name:'Test Customer '+i,status:'documents_needed',payment_status:'pending',deposit_status:'pending',rental_total:173.8,security_deposit:600,pickup_date:'2026-11-13',pickup_time:'8:00 PM',return_date:'2026-11-15',return_time:'8:00 PM',card:{additional_drivers:[{name:"Additional Example",status:"pending"}],rental:{agreement_signed:true,profiles:{phone_verified:true,identity_verification_status:'pending'}},documents:[{id:'license-'+i,user_id:'customer-'+i,rental_id:'rental-'+i,document_type:'license',status:'approved',created_at:'2026-11-13'}],completion_scopes:[]}}));
 window.detailReads=[];
 function App(){const[id,setId]=useState('');const full=rows.filter(r=>r.id===id).map(r=>({...r,...r.card.rental,profiles:{...r.card.rental.profiles,full_name:r.customer_name},vehicles:{name:r.vehicle_name}}));
 const manager={rows,selectedId:id,detailReady:!!id,counts:{},total:25,open:id=>{if(id)window.detailReads.push(id);setId(id)}};
@@ -32,6 +32,7 @@ try{
  assert.equal(await first.getByText('Payment Due',{exact:true}).isVisible(),true);assert.equal(await first.getByText('Quick Actions',{exact:true}).isVisible(),true);
  assert.deepEqual(await first.locator('.progress-step').evaluateAll(nodes=>nodes.map(n=>n.className.split(' ').filter(c=>['complete','current','missing','bypassed'].includes(c))[0])),['complete','current','complete','complete','missing','complete','missing','missing','missing']);
  assert.deepEqual(reads,[],'collapsed cards must not issue detail/background requests');assert.deepEqual(await page.evaluate(()=>window.detailReads),[]);
+ assert.match(await first.locator('.rental-card-customer').innerText(),/Test Customer 0.*Additional Example.*Pending review/s)
  await first.screenshot({path:'/tmp/restored-workflow-'+width+'.png'});
  await first.getByRole('button',{name:'Show rental details',exact:true}).click();await first.getByRole('button',{name:'Hide rental details',exact:true}).waitFor();
  assert.equal(await page.locator('.rental-card-expanded-content').count(),1);assert.deepEqual(await page.evaluate(()=>window.detailReads),['rental-0']);
@@ -53,7 +54,9 @@ try{
  await page.getByRole('dialog').screenshot({path:'/tmp/rentme-documents-dialog-'+width+'.png'});
  await affidavit.click();
  await page.getByRole('button',{name:'Preview affidavit'}).waitFor();
- await page.getByRole('button',{name:'Print all documents / sign copies'}).waitFor();
+ await page.locator('.admin-modal-header').getByRole('button',{name:'Print all documents / sign copies'}).waitFor();
+ const consent=page.locator('.rs-consent')
+ assert.ok(await consent.evaluate(label=>parseFloat(getComputedStyle(label).gap)>=10))
  await agreements.click();await invoices.click();
  assert.equal(reads.filter(r=>r.url.includes('balance-preview')).length,1);
  await page.reload();
