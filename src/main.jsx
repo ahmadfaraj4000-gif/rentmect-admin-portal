@@ -1,3 +1,4 @@
+import {pickupCorrection} from './lib/pickupCorrection.js'
 import {TollBalance} from './TollBalance.jsx'
 import {AgreementEditor,useAgreementFields} from './AgreementFields.jsx'
 import {rentalRate,fieldCopy} from './lib/fieldCopy.js'
@@ -8724,7 +8725,26 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
     && !activeEmergencyException
     && !releaseChecklist.ready
     && ['pending', 'documents_needed', 'document_review', 'approved', 'ready_for_pickup'].includes(rental.status);
-  const progressSteps = getRentalProgressSteps(checklistRental, documentsForProgress, rental.merchant_id ? new Set() : emergencyScopeSet, rental.merchant_id ? new Set() : completionScopeSet);
+  // A prior signature completes the historical pickup step only. Never use
+  // this display state to authorize release or sign a new vehicle agreement.
+  const checkOriginal = rental.agreement_signed === false && (summaryOnly || Boolean(rental.agreement_snapshot)) &&
+    ['active','overdue','return_initiated','completed'].includes(rental.status)
+  const [archive,setArchive] = useState(null)
+  useEffect(() => {
+    let active = true
+    setArchive(null)
+    if (checkOriginal) {
+      const key = {id:rental.id,vehicle:rental.vehicle_id,hash:rental.agreement_hash,user:rental.user_id}
+      pickupCorrection(supabase,rental,summaryOnly).then(original => {
+        if (active) setArchive({...key,original})
+      }).catch(() => { if (active) setArchive({...key,failed:true}) })
+    }
+    return () => { active = false }
+  },[checkOriginal,summaryOnly,rental.id,rental.user_id,rental.vehicle_id,rental.agreement_snapshot,rental.agreement_hash,adminStepScope==='agreement'])
+  const savedOriginal = checkOriginal && archive?.id === rental.id && archive.vehicle === rental.vehicle_id &&
+    archive.hash === rental.agreement_hash && archive.user === rental.user_id &&
+    (!archive.original || archive.original.agreement_snapshot === rental.agreement_snapshot) ? archive : null
+  const progressSteps = getRentalProgressSteps({...checklistRental, originalSignedAt:savedOriginal?.original?.signed_at}, documentsForProgress, rental.merchant_id ? new Set() : emergencyScopeSet, rental.merchant_id ? new Set() : completionScopeSet);
   const rentalExtensions = extensionRequests.filter((request) => request.rental_id === rental.id || request.rentals?.id === rental.id);
   const extensionInsuranceRequest = rentalExtensions.find((request) => request.id === extensionInsuranceRequestId);
   const extensionAttention = [...rentalExtensions]
@@ -9225,7 +9245,7 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
           return saved;
         }}
       />}
-      {adminStepScope && <AdminStepCompletionModal assignments={rentalAccount?.vehicle_assignments} rate={rentalRate(rental,rentalAccount,extensionRequests)} historyEnabled={(!['completed','cancelled'].includes(rental.status) || depositReviewRequired) && !rental.merchant_id}
+      {adminStepScope && <AdminStepCompletionModal saved={savedOriginal} checkOriginal={checkOriginal} assignments={rentalAccount?.vehicle_assignments} rate={rentalRate(rental,rentalAccount,extensionRequests)} historyEnabled={(!['completed','cancelled'].includes(rental.status) || depositReviewRequired) && !rental.merchant_id}
         rental={rental}
         amountDue={rentalBalanceDue || invoiceBalanceDue}
         scope={adminStepScope}
@@ -10159,7 +10179,7 @@ function EmergencyExceptionModal({ rental, checklist, defaultMileage, onCancel, 
   </div>;
 }
 
-function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, canBypass, rate, assignments, historyEnabled, invoicesEnabled, invoiceTemplateId, insuranceFiles = [], amountDue, onCancel, onUpload, onComplete, onSignAgreement, onOpenStripe, onRecordExternal, onBypass }) {
+function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, canBypass, saved, checkOriginal, rate, assignments, historyEnabled, invoicesEnabled, invoiceTemplateId, insuranceFiles = [], amountDue, onCancel, onUpload, onComplete, onSignAgreement, onOpenStripe, onRecordExternal, onBypass }) {
   async function closeDocuments(){
     if(!busy&&!invoiceBusy&&(!fields.draft||await confirmAction('Discard unsaved agreement fields?')))onCancel()
   }
@@ -10241,6 +10261,12 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
   const label = prettyStatus(scope);
   const isDocument = ['license', 'insurance'].includes(scope);
   const alreadySigned = scope === 'agreement' && Boolean(rental.agreement_signed && rental.agreement_snapshot);
+  const [showCurrent,setShowCurrent] = useState(false)
+  const original = saved?.original
+  const archiveMode = split && checkOriginal && !showCurrent && (!saved || saved.failed || original)
+  const signedTime = original && new Date(original.signed_at).toLocaleString('en-US',{
+    timeZone:'America/New_York',dateStyle:'long',timeStyle:'long'
+  })
   const paperSigned = alreadySigned && rental.agreement_version?.startsWith('paper:');
   const [paperMode, setPaperMode] = useState(false);
   const [existingFile, setExistingFile] = useState('');
@@ -10410,7 +10436,7 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
   }
 
   return createPortal(<div className={`admin-modal-backdrop ${scope === 'agreement' ? 'agreement-step-backdrop' : ''}`} role="presentation">
-    <StepForm ref={dialogRef} className={`admin-modal admin-step-modal ${scope === 'agreement' ? (split?'agreement-step-modal document-workspace':'agreement-step-modal') : ''}`} role="dialog" aria-modal="true" aria-labelledby="admin-step-title" onSubmit={editing ? event=>event.preventDefault() : reviewDocuments ? undefined : packetOpen || documentTab !== 'agreements' ? event => event.preventDefault() : paperMode ? event => { event.preventDefault(); void savePaperAgreement(); } : completeStep}>
+    <StepForm ref={dialogRef} className={`admin-modal admin-step-modal ${scope === 'agreement' ? (split?'agreement-step-modal document-workspace':'agreement-step-modal') : ''}`} role="dialog" aria-modal="true" aria-labelledby="admin-step-title" onSubmit={archiveMode || editing ? event=>event.preventDefault() : reviewDocuments ? undefined : packetOpen || documentTab !== 'agreements' ? event => event.preventDefault() : paperMode ? event => { event.preventDefault(); void savePaperAgreement(); } : completeStep}>
       <header className="admin-modal-header"><CheckCircle2 size={21}/><div><small>Admin-assisted booking</small><strong id="admin-step-title">{scope === 'agreement' ? 'Documents' : complete ? `Review ${label}` : `Complete ${label}`}</strong><span>{rental.profiles?.full_name || rental.customer_name_snapshot} • every action is added to activity history</span></div>{scope==="agreement"&&historyEnabled&&!RentalTools&&<aside className="packet-header" ref={setPacketHeader}/>}<button type="button" className="admin-close-button" onClick={closeDocuments} disabled={busy || invoiceBusy} aria-label={`Close ${label} step`}><XCircle size={20}/></button></header>
       <Rail {...(split?{className:'document-controls'}:{})}>
       {scope === 'agreement' && <div role="tablist"  aria-label="Document type" className="document-tabs" onKeyDown={navigateDocuments}>
@@ -10426,6 +10452,25 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
         {invoiceOpened && <InvoicePanel split={split} previewHost={documentTab==='invoices'&&!packetOpen?previewHost:null} client={supabase} rental={rental} templateId={invoiceTemplateId} onBusy={setInvoiceBusy}/>}
       </div>}
       {!reviewDocuments && documentTab === 'agreements' && <StepContent {...(scope === 'agreement' ? {id:'panel-agreements',hidden:packetOpen,role:'tabpanel','aria-labelledby':'tab-agreements',className:'document-agreement-panel'} : {})}>
+      {archiveMode ? <>
+        {original ? <section className="paper-agreement-choice pickup-correction">
+          <strong>Corrected pickup vehicle</strong>
+          <h3>{rental.vehicles?.name}</h3>
+          <p>Plate {rental.vehicles?.plate_number} · {Number(rental.starting_mileage).toLocaleString('en-US')} miles at pickup</p>
+          <p>Staff corrected the vehicle number after signing. The original agreement retains the vehicle details the renter signed.</p>
+          <strong>Complete · Original agreement signed</strong>
+          <p><time dateTime={original.signed_at}>{signedTime}</time></p>
+          <button type="button" className="secondary-btn" onClick={()=>downloadAgreement({...rental,
+            agreement_snapshot:original.agreement_snapshot,agreement_signed_at:original.signed_at,
+            agreement_signature_name:original.signature_name})}>Download signed original</button>
+        </section> : saved?.failed ? <p role="alert">Unable to load the original. Reopen Documents to retry.</p> :
+          <p role="status">Checking the original signed agreement…</p>}
+        <div className="modal-actions agreement-footer">
+          <button type="button" onClick={closeDocuments}>Close</button>
+          {saved && <button type="button" className="secondary-btn" onClick={()=>setShowCurrent(true)}>View unsigned draft</button>}
+        </div>
+      </> : <>
+      {original && !editing && !paperMode && !busy && <button type="button" onClick={()=>setShowCurrent(false)}>View signed original</button>}
       {scope === 'agreement' && historyEnabled && <React.Suspense fallback={null}><AgreementHistory key={rental.id} rental={rental} client={supabase} download={downloadAgreement}/></React.Suspense>}
       {complete && scope !== 'agreement' ? <div className="step-complete-summary"><CheckCircle2 size={19}/><span><strong>This step is complete.</strong> Re-completing it will update the audit note and verification time.</span></div> : null}
       {isDocument && <div className="admin-document-completion">
@@ -10507,13 +10552,19 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
         preview.document.close();
         preview.focus();
         preview.print();
-      }}>Print Agreement</button>}{!paperMode && <>{alreadySigned && <button type="button" className="secondary-btn" disabled={busy} onClick={emailAgreement}><Mail size={15}/>{busy ? 'Sending…' : 'Email Agreement'}</button>}{alreadySigned && <button type="button" className="secondary-btn" disabled={busy} onClick={() => downloadAgreement({...rental,agreement_snapshot:displayedAgreement})}><FileSignature size={15}/> Download Agreement</button>}</>}{!paperMode && !alreadySigned && <button type="submit" className="approve" disabled={busy || (scope === 'agreement' && (!agreementReviewed || !agreementChecked || signatureName.trim().length < 2 || !signatureImage))}>{busy ? 'Saving…' : scope === 'agreement' ? 'Save Signed Agreement' : `Mark ${label} Complete`}</button>}</div>}</StepContent>}
+      }}>Print Agreement</button>}{!paperMode && <>{alreadySigned && <button type="button" className="secondary-btn" disabled={busy} onClick={emailAgreement}><Mail size={15}/>{busy ? 'Sending…' : 'Email Agreement'}</button>}{alreadySigned && <button type="button" className="secondary-btn" disabled={busy} onClick={() => downloadAgreement({...rental,agreement_snapshot:displayedAgreement})}><FileSignature size={15}/> Download Agreement</button>}</>}{!paperMode && !alreadySigned && <button type="submit" className="approve" disabled={busy || (scope === 'agreement' && (!agreementReviewed || !agreementChecked || signatureName.trim().length < 2 || !signatureImage))}>{busy ? 'Saving…' : scope === 'agreement' ? 'Save Signed Agreement' : `Mark ${label} Complete`}</button>}</div>}</>}</StepContent>}
       {split&&<button type="button" className="document-jump" onClick={()=>previewHost?.scrollIntoView({block:'start'})}>Go to preview ↓</button>}
       </Rail>
       {split&&<aside className="document-stage" aria-label="Document viewer" ref={setPreviewHost}>
         <button type="button" className="document-jump" onClick={()=>dialogRef.current?.scrollTo({top:0})}>↑ Back to controls</button>
         {documentTab==='agreements'&&!paperSigned&&!paperMode&&!packetOpen&&<div ref={agreementScrollRef} className="admin-agreement-scroll-box"  onScroll={trackAgreementReview} tabIndex="0" aria-label="Complete rental agreement">
-          {editing?<AgreementEditor source={rawAgreement} options={options} fields={fields} busy={busy}/>:<div dangerouslySetInnerHTML={{__html: agreementMarkup(displayedAgreement, alreadySigned ? rental?.agreement_signed_at : null)}}/>}
+          {archiveMode ? original && <>
+            <section className="paper-agreement-choice pickup-correction">
+              <strong>Pickup correction · {rental.vehicles?.name}</strong>
+              <span>Original agreement signed {signedTime}</span>
+            </section>
+            <div dangerouslySetInnerHTML={{__html:agreementMarkup(original.agreement_snapshot,signedTime)}}/>
+          </> : editing?<AgreementEditor source={rawAgreement} options={options} fields={fields} busy={busy}/>:<div dangerouslySetInnerHTML={{__html: agreementMarkup(displayedAgreement, alreadySigned ? rental?.agreement_signed_at : null)}}/>}
         </div>}
         <p className="empty-proof">{packetOpen?'Select documents and prepare the PDF to see it here.':documentTab==='affidavit'?'Preparing the affidavit…':documentTab==='inspection'?'Preparing inspection report…':documentTab==='invoices'?'Invoice preview':'Open the signed scan to view the paper agreement.'}</p>
       </aside>}
@@ -13285,7 +13336,7 @@ function getRentalProgressSteps(rental, rentalDocuments = [], emergencyScopeSet 
     { key: 'vehicle', label: 'Vehicle', complete: hasDatesAndVehicle, detail: hasDatesAndVehicle ? 'Dates and vehicle selected' : 'Dates or vehicle missing' },
     { key: 'license', label: 'License', complete: effectiveLicenseNative, detail: completionScopeSet.has('license') ? 'Verified in person by admin' : hasLicense ? `Driver license ${prettyStatus(license.status)}` : license?.status === 'rejected' ? 'Driver license rejected — replacement required' : 'Driver license missing' },
     { key: 'insurance', label: 'Insurance', complete: effectiveInsuranceNative, detail: hasInsurance ? 'Insurance packet approved' : insurancePacket?.status === 'rejected' ? 'Insurance packet rejected — replacement required' : insurancePacket ? 'Insurance packet awaiting approval' : 'Insurance packet missing' },
-    { key: 'agreement', label: 'Agreement', complete: agreementSigned, detail: agreementSigned ? 'Agreement signed' : 'Agreement not signed' },
+    { key: 'agreement', label: 'Agreement', complete: agreementSigned || Boolean(rental.originalSignedAt), detail: rental.originalSignedAt ? 'Original agreement signed' : agreementSigned ? 'Agreement signed' : 'Agreement not signed' },
     { key: 'payment', label: 'Payment', complete: paymentPaid, detail: paymentPaid ? 'Payment complete' : `Payment ${prettyStatus(rental.payment_status || 'pending')}` },
     { key: 'deposit', label: 'Deposit', complete: depositComplete, detail: depositComplete ? `Deposit ${prettyStatus(rental.deposit_status || 'complete')}` : 'Deposit collection required' },
     { key: 'ready', label: 'Ready', complete: readyForPickup, detail: readyForPickup ? 'Ready for pickup' : 'Not ready for pickup' },
