@@ -8,7 +8,8 @@ const styles = readFileSync(new URL('../src/final-overrides.css', import.meta.ur
 test('Documents opens the styled in-app review instead of starting a browser download', () => {
   assert.match(source, /onClick=\{\(\) => runCardAction\('documents', \(\) => setAdminStepScope\('agreement'\)\)\}><FileSignature size=\{14\}\/> Documents/);
   assert.doesNotMatch(source, /rental\.agreement_snapshot \? downloadAgreement\(rental\) : setAdminStepScope\('agreement'\)/);
-  assert.match(source, /className=\{`admin-modal admin-step-modal \$\{scope === 'agreement' \? 'agreement-step-modal' : ''\}`\}/);
+  assert.ok(source.includes("split?'agreement-step-modal document-workspace':'agreement-step-modal'"));
+  assert.match(styles,/\.document-workspace[^{]*\{[^}]*grid-template-columns:/);
 });
 
 test('Agreement files download only from the explicit in-app action', () => {

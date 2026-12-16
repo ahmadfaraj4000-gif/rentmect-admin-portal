@@ -225,8 +225,8 @@ function VehicleInspection({client,rentalId,rental,children,close}){
   function leave(){
     if(!busy&&(!draft||confirm('Discard this unsaved mark?')))close()
   }
-  return createPortal(<dialog ref={dialog} className="vehicle-review" aria-label="Vehicle inspection photos" onCancel={e=>{e.preventDefault();leave()}}>
-    <header><div><small>Vehicle inspection photos</small><h3>{rental.vehicles?.name||'Assigned vehicle'} {rental.vehicles?.plate_number}</h3></div>
+  return createPortal(<dialog ref={dialog} className="vehicle-review" aria-label="Vehicle inspection" onCancel={e=>{e.preventDefault();leave()}}>
+    <header><div><small>Vehicle inspection</small><h3>{rental.vehicles?.name||'Assigned vehicle'} {rental.vehicles?.plate_number}</h3></div>
       <button type="button" disabled={busy} onClick={leave}>Close inspection</button>
     </header>
     {children||<>
@@ -262,6 +262,6 @@ function VehicleInspection({client,rentalId,rental,children,close}){
 }
 export default function InspectionPhotos({client,rentalId,rental={},children}){
  const [open,show]=useState(false)
- return <><button type="button" className="rental-card-supplement inspection-launch" aria-haspopup="dialog" onClick={()=>show(true)}>Vehicle inspection photos</button>
+ return <><button type="button" className="rental-card-supplement inspection-launch" aria-haspopup="dialog" onClick={()=>show(true)}>Vehicle inspection</button>
  {open&&<VehicleInspection key={rentalId} {...{client,rentalId,rental,children}} close={()=>show(false)}/>}</>
 }

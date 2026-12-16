@@ -80,10 +80,10 @@ try {
         },true);
       };
       window.timings={};
-      measure('Vehicle inspection photos',()=>document.querySelectorAll('.inspection-photo-row').length===10);
+      measure('Vehicle inspection',()=>document.querySelectorAll('.inspection-photo-row').length===10);
       measure('View photo',()=>document.querySelector('dialog img')?.naturalWidth>0);
     });
-    await page.getByText('Vehicle inspection photos',{exact:true}).click();
+    await page.getByText('Vehicle inspection',{exact:true}).click();
     const pickup=page.getByRole('region',{name:'Pickup photos'});
     const view=pickup.getByRole('button',{name:'View photo'});
     await view.nth(9).waitFor();
@@ -102,7 +102,7 @@ try {
     await page.waitForFunction(()=>document.querySelector('dialog img')?.naturalWidth>0);
     assert.equal(images.length,2);
     await button('Close photo').click();
-    const modal=page.getByRole('dialog',{name:'Vehicle inspection photos'})
+    const modal=page.getByRole('dialog',{name:'Vehicle inspection'})
     for(const side of ['Exterior','Interior']){
       await button(side).click()
       await modal.locator('svg.diagram').click()
@@ -120,7 +120,7 @@ try {
     await (await picker).setFiles({name:'test.png',mimeType:'image/png',buffer:Buffer.from('fixture')});
     await returns.getByRole('button',{name:'View photo'}).waitFor();
     assert.equal(images.length,2,'upload refresh must only read metadata');
-    console.log(width,'metadata page',timings['Vehicle inspection photos'],'ms, selected image',timings['View photo'],'ms including 500 ms simulated response');
+    console.log(width,'metadata page',timings['Vehicle inspection'],'ms, selected image',timings['View photo'],'ms including 500 ms simulated response');
     await button('Close inspection').click()
     await page.getByText('Driving incidents',{exact:true}).click();
     await page.getByLabel('Incident report or trip event ID').fill('trip-01');

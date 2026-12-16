@@ -1,16 +1,21 @@
+import DocumentPreview from "./workspace/DocumentPreview.jsx"
 import React, { useEffect, useRef, useState } from 'react';
 
 import { Check, Download, ExternalLink, LoaderCircle, Mail, Printer } from 'lucide-react';
 
-export function InvoiceFile({ attachment, primaryAction }) {
+export function InvoiceFile({ attachment, primaryAction, split, previewHost }) {
+  const [pdf,setPdf]=useState(null)
   const [url,setUrl] = useState('');
   const frame = useRef(null);
   useEffect(() => {
     const bytes = Uint8Array.from(atob(attachment.content), c => c.charCodeAt(0));
-    const objectUrl = URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+    const file=new Blob([bytes],{type:'application/pdf'})
+    if(split){setPdf(file);return}
+    const objectUrl = URL.createObjectURL(file);
     setUrl(objectUrl);
     return () => URL.revokeObjectURL(objectUrl);
-  },[attachment]);
+  },[attachment,split]);
+  if(split)return previewHost&&pdf?<DocumentPreview file={pdf} filename={attachment.filename} host={previewHost} primaryAction={primaryAction}/>:null
   if (!url) return null;
   return <section className="document-invoice-preview">
     <div className="document-actions" role="group" aria-label="Invoice actions">{primaryAction}<a href={url} download={attachment.filename}><Download size={15}/>Download PDF</a>
@@ -20,7 +25,7 @@ export function InvoiceFile({ attachment, primaryAction }) {
   </section>;
 }
 
-export default function InvoicePanel({client,rental,templateId,onBusy}) {
+export default function InvoicePanel({client,rental,templateId,onBusy,split,previewHost}) {
   const [preview,setPreview] = useState(null);
   const [refresh,setRefresh] = useState(0);
   const [error,setError] = useState('');
@@ -54,7 +59,7 @@ export default function InvoicePanel({client,rental,templateId,onBusy}) {
     {!preview && !error && <div className="invoice-loading" role="status"><LoaderCircle size={24} aria-hidden="true"/>Preparing invoice…</div>}
     {preview && <>
       <div className="invoice-recipient"><span>Recipient</span><strong>{preview.statement.recipient || 'Email address unavailable'}</strong></div>
-      <InvoiceFile attachment={preview.attachment} primaryAction={
+      <InvoiceFile split={split} previewHost={previewHost} attachment={preview.attachment} primaryAction={
         <button className="approve invoice-send" type="button" disabled={!templateId || !preview.statement.recipient || sending || Boolean(sent)} onClick={send}>
           {sent ? <Check size={16}/> : <Mail size={16}/>} {sending ? 'Sending…' : sent ? 'Invoice sent' : 'Email invoice'}
         </button>

@@ -10574,3 +10574,69 @@ input[type="radio"] {
  .agreement-step-modal .admin-modal-header:has(.packet-header)>svg{display:none}
  .agreement-step-modal .packet-header{grid-column:1/-1;margin:0}
 }
+
+.admin-modal.rental-files{width:min(700px,calc(100vw - 24px))!important;max-height:90dvh;overflow:auto;padding:clamp(14px,3vw,26px);overscroll-behavior:contain}
+.rental-files>header,.file-upload-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+.rental-files>header{justify-content:space-between;border-bottom:1px solid #d9e7de;padding-bottom:14px}
+.rental-files h3{margin:4px 0;font-size:19px}
+.rental-files .driver-content{background:white;border:0;margin:0;padding:0}
+.rental-files .document-overflow-menu[open]>div{position:static!important;width:auto!important;margin-top:6px}
+.rental-files .document-mini-row:has(details[open]){grid-template-columns:1fr!important}
+.rental-files .mini-actions:has(details[open]){flex-wrap:wrap;justify-content:flex-start!important}
+.rental-files .mini-actions details[open]{width:100%}
+.rental-files .mini-actions details[open]>summary{margin-left:auto}
+.document-workspace [hidden]{display:none!important}
+.document-controls,.document-stage{min-width:0;min-height:0}
+.document-tabs{margin-bottom:16px}
+.document-controls .modal-actions{position:static!important;display:flex!important;flex-wrap:wrap;gap:10px!important;justify-content:flex-start!important}
+.document-controls .modal-actions button{white-space:normal!important}
+.document-stage{background:#f1f6f3;border:1px solid #d0ded5;border-radius:14px;overflow:auto;padding:12px}
+.document-stage .empty-proof{color:#496053;padding:32px 16px;text-align:center}
+.document-stage:has(.admin-agreement-scroll-box,.document-proof) .empty-proof{display:none}
+.document-stage .document-proof{margin:0;padding:0;border:0}
+.document-workspace .proof-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0}
+.document-workspace .proof-actions button,.document-jump{cursor:pointer;border:1px solid #bfd7c9;background:white;color:#13482e;border-radius:9px;font:600 14px system-ui;min-height:42px;padding:10px 14px;margin:0}
+.document-controls .proof-actions button:first-child{background:#155638;color:white;border-color:#155638}
+.document-workspace .proof-actions button:disabled{opacity:.6}
+.document-workspace .proof-actions a{font:600 14px system-ui;color:#144d33;padding:8px 3px}
+.document-controls .invoice-recipient strong{overflow-wrap:anywhere}
+.document-jump{display:block;margin:10px 0;width:100%}
+@media(min-width:900px){
+ .admin-modal.agreement-step-modal.document-workspace{
+   width:min(1560px,96vw)!important;max-width:96vw!important;height:94dvh!important;
+   display:grid!important;grid-template-columns:clamp(345px,33%,490px) minmax(0,1fr)!important;
+   grid-template-rows:auto minmax(0,1fr)!important;overflow:hidden!important;gap:18px!important;
+   padding:22px!important;align-items:stretch!important
+ }
+ .document-workspace>.admin-modal-header{grid-column:1/-1;margin:0!important}
+ .document-controls{overflow-y:auto;overflow-x:hidden;padding-right:10px;overscroll-behavior:contain}
+ .document-controls .document-tabs{position:sticky;top:0;z-index:2;background:white}
+ .document-controls .document-tabs button[role=tab]{font-size:13px;padding:10px 4px;line-height:1.3}
+ .document-controls .document-tabs svg{display:none}
+ .document-controls .rs-grid{grid-template-columns:1fr 1fr}
+ .document-controls .rs-grid label:last-child{grid-column:1/-1}
+ .document-controls .rs-grid textarea{min-height:100px}
+ .document-stage{overflow:hidden}
+ .document-stage .admin-agreement-scroll-box{height:100%!important;min-height:0!important;max-height:none!important;background:white}
+ .document-stage .document-proof{height:100%;display:flex;flex-direction:column}
+ .document-stage .document-proof .proof-sheet{max-height:none;min-height:0;overflow:auto}
+ .document-stage .document-proof canvas{display:block;margin:auto}
+ .document-stage .document-proof .proof-actions{margin:0 0 10px;justify-content:center}
+ .document-jump{display:none}
+}
+.document-controls .proof-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:stretch;margin:12px 0}
+.document-controls .proof-actions button,.document-controls .proof-actions a{display:flex;align-items:center;justify-content:center;gap:6px;min-width:0;white-space:normal}
+.document-controls .proof-actions .invoice-send{grid-column:1/-1}
+.document-controls .proof-actions a{border-radius:8px;background:#f2f7f4;min-height:40px}
+.admin-modal.rental-files>header{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.rental-files .rental-service.driver-content{padding:0;margin:0;border:0;background:white}
+@media(min-width:900px){
+ .document-controls .rental-service.rs-packet .rs-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .document-controls .rental-service.rs-packet .rs-grid label:nth-child(14),.document-controls .rental-service.rs-packet .rs-grid label:last-child{grid-column:1/-1}
+ .document-controls .proof-tools:not(:empty){position:sticky;top:48px;background:#fff;padding:4px 0;z-index:1;border-bottom:1px solid #d7e2db}
+ .document-controls .proof-tools .proof-actions{margin:6px 0}
+}
+.document-controls .admin-agreement-review-status:not(.complete){display:grid!important;grid-template-columns:minmax(0,1fr);gap:12px}
+.document-controls .admin-agreement-review-status button{white-space:normal!important;width:100%}
+.document-controls .admin-agreement-sign-box .checkbox-row{display:flex!important;gap:12px;align-items:flex-start!important;line-height:1.5}
+.document-controls .admin-agreement-sign-box .checkbox-row input{margin:2px 0 0!important;flex:0 0 18px;width:18px!important;height:18px!important}

@@ -18,7 +18,8 @@ const money=n=>'$'+Number(n).toFixed(2)
 export default function Services({client,rental,admin=false,mode,onDrivers,count=0,pending=0}){
  const rid=rental.id, toll=mode==='tolls'
  const [rows,set]=useState(null),[busy,lock]=useState(false),[error,warn]=useState(''),[draft,edit]=useState({}),[plan,pick]=useState(''),[accepted,accept]=useState(false)
- const [expanded,expand]=useState(false)
+ const [expanded,expand]=useState(admin&&!toll)
+ React.useEffect(()=>{if(admin&&!toll)run(load)},[admin,toll,rid])
  React.useEffect(()=>{
   if(toll||!expanded)return
   const refresh=e=>{if(e.detail===rid)run(load)}
@@ -46,8 +47,8 @@ export default function Services({client,rental,admin=false,mode,onDrivers,count
   set(await result(client.rpc('rental_toll_plan',{rid,choice:plan,expected:rows.prices[plan]})))
   window.dispatchEvent(new Event('rental-charge-added'))
  }
- return <details className="rental-service" onToggle={e=>{if(e.target===e.currentTarget){expand(e.currentTarget.open);if(e.currentTarget.open)run(load)}}}>
-  <summary>{toll?'Toll packages':'Additional drivers'} · {toll&&rows?.name?rows.name:pending?pending+' pending review':count?count+' on file':'Optional'}</summary>
+ const contents=(
+  <div aria-busy={busy} className={admin&&!toll?'rental-service driver-content':undefined}>
   {error&&<div role="alert">{error} <button type="button" onClick={()=>run(load)}>Refresh</button></div>}
   {busy&&<p role="status">Working…</p>}
   {rows&&(toll?rows.name?<p>{rows.name} · {money(rows.amount)} · {rows.status}. See rental charges for payment.</p>:!rows.eligible?<p>Packages are available before pickup and checkout.</p>:<>
@@ -75,5 +76,11 @@ export default function Services({client,rental,admin=false,mode,onDrivers,count
      <input type={k.endsWith('File')?'file':['birth','expiry'].includes(k)?'date':k==='phone'?'tel':'text'} maxLength={120} accept="image/png,image/jpeg,image/webp,application/pdf" onChange={e=>edit({...draft,[k]:k.endsWith('File')?e.target.files[0]:e.target.value})}/>
     </label>)}</div><button disabled={busy} type="button" onClick={()=>run(add)}>Submit driver for review</button></details>}
   </>)}
+  </div>
+ )
+ if(admin&&!toll)return contents
+ return <details className="rental-service" onToggle={e=>{if(e.target===e.currentTarget){expand(e.currentTarget.open);if(e.currentTarget.open)run(load)}}}>
+  <summary>Toll packages · {rows?.name||'Optional'}</summary>
+  {contents}
  </details>
 }
