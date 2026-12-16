@@ -10413,10 +10413,10 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
       <header className="admin-modal-header"><CheckCircle2 size={21}/><div><small>Admin-assisted booking</small><strong id="admin-step-title">{scope === 'agreement' ? 'Documents' : complete ? `Review ${label}` : `Complete ${label}`}</strong><span>{rental.profiles?.full_name || rental.customer_name_snapshot} • every action is added to activity history</span></div>{scope==="agreement"&&historyEnabled&&!RentalTools&&<aside className="packet-header" ref={setPacketHeader}/>}<button type="button" className="admin-close-button" onClick={closeDocuments} disabled={busy || invoiceBusy} aria-label={`Close ${label} step`}><XCircle size={20}/></button></header>
       <Rail {...(split?{className:'document-controls'}:{})}>
       {scope === 'agreement' && <div role="tablist"  aria-label="Document type" className="document-tabs" onKeyDown={navigateDocuments}>
-        {['agreements', ...(invoicesEnabled || reviewDocuments ? ['invoices'] : []), ...(historyEnabled ? ['affidavit'] : [])].map(tab =>
+        {['agreements', ...(invoicesEnabled || reviewDocuments ? ['invoices'] : []), ...(historyEnabled ? ['affidavit'] : []), ...(split&&invoicesEnabled?['inspection']:[])].map(tab =>
           <button type="button" role="tab" key={tab} value={tab} id={'tab-'+tab} aria-controls={'panel-'+tab}
             aria-selected={documentTab===tab} tabIndex={documentTab===tab ? 0 : -1} disabled={busy || invoiceBusy || editing}
-            onClick={()=>selectDocument(tab)}>{tab==='agreements' ? <FileSignature size={17}/> : <ReceiptText size={17}/>}{tab==='affidavit'?'Affidavit of Liability':prettyStatus(tab)}</button>)}
+            onClick={()=>selectDocument(tab)}>{tab==='agreements' ? <FileSignature size={17}/> : <ReceiptText size={17}/>}{tab==='affidavit'?'Affidavit of Liability':tab==='inspection'?'Vehicle Inspection Report':prettyStatus(tab)}</button>)}
       </div>}
       {split&&<div className="proof-tools" ref={setProofTools}/>}
       {!RentalTools && scope==='agreement' && historyEnabled && <React.Suspense fallback={<p>Loading document tools…</p>}><Packet incidentTime={easternDateTimeInputToIso} assignments={assignments} answers={fields.record?.answers} editing={editing} completedCopy={alreadySigned?displayedAgreement:null} tools={proofTools} previewHost={previewHost} onOpen={setPacketOpen} header={packetHeader} key={rental.id} rental={rental} tab={documentTab} client={supabase} invoices={invoicesEnabled}/></React.Suspense>}
@@ -10514,7 +10514,7 @@ function AdminStepCompletionModal({ rental, scope, complete, rentalDocument, can
         {documentTab==='agreements'&&!paperSigned&&!paperMode&&!packetOpen&&<div ref={agreementScrollRef} className="admin-agreement-scroll-box"  onScroll={trackAgreementReview} tabIndex="0" aria-label="Complete rental agreement">
           {editing?<AgreementEditor source={rawAgreement} options={options} fields={fields} busy={busy}/>:<div dangerouslySetInnerHTML={{__html: agreementMarkup(displayedAgreement, alreadySigned ? rental?.agreement_signed_at : null)}}/>}
         </div>}
-        <p className="empty-proof">{packetOpen?'Select documents and prepare the PDF to see it here.':documentTab==='affidavit'?'Preparing the affidavit…':documentTab==='invoices'?'Invoice preview':'Open the signed scan to view the paper agreement.'}</p>
+        <p className="empty-proof">{packetOpen?'Select documents and prepare the PDF to see it here.':documentTab==='affidavit'?'Preparing the affidavit…':documentTab==='inspection'?'Preparing inspection report…':documentTab==='invoices'?'Invoice preview':'Open the signed scan to view the paper agreement.'}</p>
       </aside>}
     </StepForm>
   </div>, globalThis.document.body);

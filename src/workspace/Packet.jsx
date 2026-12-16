@@ -1,3 +1,4 @@
+import InspectionDocument from './InspectionDocument.jsx'
 import {createPortal} from 'react-dom'
 import {printableSnapshot} from '../lib/agreementCopy.js'
 import React,{useEffect,useState} from 'react'
@@ -71,11 +72,16 @@ export default function Packet({answers,incidentTime,assignments,editing,complet
   const entries=agreements.map((a,i)=>({id:a.id,kind:'agreement',label:'Agreement '+(agreements.length-i)+' · '+when(a.signed_at)}))
   if(!entries.length&&r.agreement_signed)entries.push({id:'current',kind:'agreement',label:'Signed agreement'})
   if(invoices)entries.push({id:'invoice',kind:'invoice',label:'Current invoice'})
+  if(invoices)entries.push({id:'vehicle-inspection',kind:'inspection',label:'Vehicle Inspection Report'})
   if(!copies.some(c=>c.kind==='affidavit')) entries.push({...affidavit,label:'Affidavit of Liability · Unsigned draft'})
   for(const c of copies)if(invoices||c.kind!=='invoice')entries.push({id:c.id,kind:c.kind,path:c.details.pdf,label:'Signed '+(c.kind==='affidavit'?'Affidavit of Liability':c.kind)+' · '+when(c.created_at)+' · '+c.details.representative})
   set(entries);choose(entries.filter(d=>d.id!==affidavit.id).map(d=>d.id));show(true)
  }
  async function source(doc,pdf){
+  if(doc.kind==='inspection'){
+   const {inspectionReport}=await import('./inspectionReport.jsx')
+   return (await inspectionReport(client,r)).bytes
+  }
   if(doc.path)return (await result(client.storage.from('rental-services').download(doc.path))).arrayBuffer()
   if(doc.kind==='invoice'){
    const data=await result(client.functions.invoke('send-emails/balance-preview',{body:{rentalId:rid,includeInvoice:true,documentOnly:true}}))
@@ -112,9 +118,10 @@ export default function Packet({answers,incidentTime,assignments,editing,complet
  const ready=intent&&name.trim().length>=2&&!busy
 
  function select(ids){choose(ids);view(null);accept(false)}
- const single=list.find(d=>selected.length===1&&selected.includes(d.id)&&!d.path&&d.kind!=='affidavit')
+ const single=list.find(d=>selected.length===1&&selected.includes(d.id)&&!d.path&&['agreement','invoice'].includes(d.kind))
  const trigger=<button type="button" className="packet-trigger" aria-expanded={open} disabled={busy||editing} onClick={()=>{accept(false);view(null);open?show(false):run(load)}}>{open?'Hide document list':'Print all documents / sign copies'}</button>
  return <>{header?createPortal(trigger,header):trigger}
+ {tab==='inspection'&&invoices&&!open&&<InspectionDocument client={client} rental={r} tools={tools} previewHost={previewHost}/>}
  <section hidden={!aff&&!open&&!busy&&!file&&!error} className="rental-service rs-packet"  onKeyDown={e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT')e.preventDefault()}}>
   {aff&&!open&&<div role="tabpanel" id="panel-affidavit" aria-labelledby="tab-affidavit">
    <strong>Notice details</strong>

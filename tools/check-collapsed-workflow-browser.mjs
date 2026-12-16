@@ -29,6 +29,10 @@ try{
  page.on('pageerror',e=>errors.push(e.message));
  let revision={signed:true,signedAt:'2026-11-13T12:00:00Z',key:'fixture',revision:0,actor:'Admin',answers:{}}
  await page.route('**/fixture/**',async route=>{const request=route.request();reads.push({url:request.url(),body:request.postData()});let data=[];
+ if(request.url().endsWith('/rpc/read_pickup_report'))data={assignment:'fixture',report:{photos:{Front:'rental-0/fixture/front.png'},marks:[],signature:{name:'Test Customer',at:'2026-11-14T12:00:00Z'},clear:true,mileage:1234,fuel:'Full'}}
+ if(request.url().includes('/object/list/rental-inspections'))data=[{name:'Staff-sample.png',created_at:'2026-11-14T12:00:00Z'}]
+ if(request.url().includes('/object/')&&request.url().includes('.png'))return route.fulfill({status:200,contentType:'image/png',body:await readFile(root+'/src/assets/logo.png')})
+ if(request.url().endsWith('/rpc/staff_vehicle_inspection'))data=[{id:'m1',stage:'pickup',x:68,y:30,side:'Interior',area:'Rear bench',staff:'Fixture',severity:'Minor',note:'Sample mark'}]
  if(request.url().endsWith('/rpc/agreement_fields')){
    const args=JSON.parse(request.postData())
    if(args.changes)revision={...revision,answers:args.changes,revision:1,saved:'2026-11-14T13:00:00Z',staff:'Admin'}
@@ -97,7 +101,10 @@ try{
  const tabs=page.getByRole('tablist',{name:'Document type'}), agreements=tabs.getByRole('tab',{name:'Agreements'}), invoices=tabs.getByRole('tab',{name:'Invoices'});
  const affidavit=tabs.getByRole('tab',{name:'Affidavit of Liability'});
  const [a,b,c,bar]=await Promise.all([agreements.boundingBox(),invoices.boundingBox(),affidavit.boundingBox(),tabs.boundingBox()]);
- assert.ok(Math.abs(a.width-b.width)<1 && Math.abs(a.width-c.width)<1 && Math.abs(a.width+b.width+c.width-bar.width)<2);
+ const inspection=tabs.getByRole('tab',{name:'Vehicle Inspection Report'})
+ const fourth=await inspection.boundingBox()
+ assert.ok(Math.abs(a.width-b.width)<1 && Math.abs(c.width-fourth.width)<1 && fourth.x+fourth.width<=bar.x+bar.width+1)
+ assert.ok(!reads.some(r=>r.url.includes('staff_vehicle_inspection')))
  assert.equal(reads.filter(r=>r.url.includes('balance-preview')).length,0);
  await page.locator('.document-stage .admin-agreement-scroll-box').waitFor()
  await page.locator('.packet-trigger').waitFor();await page.getByRole('dialog').screenshot({path:'/tmp/agree-layout-'+width+'.png'})
@@ -137,14 +144,24 @@ try{
  assert.ok(await proof.evaluate(c=>c.width>600&&c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(v=>v<100)))
  await page.getByRole('dialog').screenshot({path:'/tmp/aff-layout-'+width+'.png'})
  await page.locator('.document-proof').screenshot({path:'/tmp/affidavit-'+width+'.png'})
+ await inspection.click()
+ await page.getByText('1 photo · 1 damage mark',{exact:true}).waitFor({timeout:15000})
+ await proof.waitFor({state:'visible'})
+ await page.getByText('1 of 6',{exact:true}).waitFor()
+ await page.getByRole('dialog').screenshot({path:'/tmp/report-layout-'+width+'.png'})
+ await page.getByRole('button',{name:'Next',exact:true}).click()
+ await page.getByLabel('Document page 2').waitFor({state:'visible'})
  await page.locator('.packet-trigger').click()
+ await page.getByRole('checkbox',{name:'Vehicle Inspection Report'}).waitFor()
  const draft=page.getByLabel('Affidavit of Liability · Unsigned draft')
  await draft.waitFor()
  assert.equal(await draft.isChecked(),false)
  await page.getByRole('button',{name:'Clear',exact:true}).click()
  await draft.check()
- await page.getByRole('button',{name:'Prepare selected PDF (1)'}).click()
+ await page.getByRole('checkbox',{name:'Vehicle Inspection Report'}).check()
+ await page.getByRole('button',{name:'Prepare selected PDF (2)'}).click()
  await proof.waitFor({state:'visible'})
+ await page.getByText('1 of 7',{exact:true}).waitFor()
  await agreements.click();await invoices.click();
  assert.equal(reads.filter(r=>r.url.includes('balance-preview')).length,1);
  await page.reload();
