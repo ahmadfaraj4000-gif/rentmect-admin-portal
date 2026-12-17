@@ -8743,7 +8743,7 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
   },[checkOriginal,summaryOnly,rental.id,rental.user_id,rental.vehicle_id,rental.agreement_snapshot,rental.agreement_hash,adminStepScope==='agreement'])
   const savedOriginal = checkOriginal && archive?.id === rental.id && archive.vehicle === rental.vehicle_id &&
     archive.hash === rental.agreement_hash && archive.user === rental.user_id &&
-    (!archive.original || archive.original.agreement_snapshot === rental.agreement_snapshot) ? archive : null
+    (summaryOnly || !archive.original || archive.original.agreement_snapshot === rental.agreement_snapshot) ? archive : null
   const progressSteps = getRentalProgressSteps({...checklistRental, originalSignedAt:savedOriginal?.original?.signed_at}, documentsForProgress, rental.merchant_id ? new Set() : emergencyScopeSet, rental.merchant_id ? new Set() : completionScopeSet);
   const rentalExtensions = extensionRequests.filter((request) => request.rental_id === rental.id || request.rentals?.id === rental.id);
   const extensionInsuranceRequest = rentalExtensions.find((request) => request.id === extensionInsuranceRequestId);
