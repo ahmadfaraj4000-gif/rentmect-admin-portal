@@ -1791,12 +1791,13 @@ function App() {
         return notify(`Starting mileage cannot be below the vehicle's current mileage (${formatMiles(rental.vehicles.current_mileage)}).`);
       }
 
-      const { data, error } = await supabase.rpc('admin_mark_rental_active', {
+      const { data, error } = await supabase.rpc('admin_confirm_pickup', {
         p_rental_id: id,
         p_starting_mileage: startingMileage,
-        p_override_missing_requirements: false,
-        p_missing_requirements: [],
+        p_customer_inspected: options.customerInspected ?? null,
+        p_override_inspection: options.overrideInspection === true,
       });
+      if (error?.code === 'P4101') return 'missing';
       if (error) return notify(error.message);
       if (data) {
         setRentals((current) => current.map((item) =>
@@ -1813,7 +1814,7 @@ function App() {
         applyLocalStatus({ starting_mileage: startingMileage }, { current_mileage: startingMileage });
       }
       notify(rentalTransitionNotice(rental, 'active'), 'success');
-      return;
+      return true;
     }
 
     if (status === 'completed') {
@@ -8921,11 +8922,12 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
     || rentalExtensions.some((request) => ['pending', 'approved_pending_payment'].includes(String(request.status || '').toLowerCase()))
   );
 
-  function submitPickupOverride(startingMileage) {
-    updateRentalStatus(rental.id, 'active', {
-      startingMileage,
+  async function submitPickupOverride(startingMileage, customerInspected, overrideInspection) {
+    const result = await updateRentalStatus(rental.id, 'active', {
+      startingMileage, customerInspected, overrideInspection,
     });
-    setPickupModal(null);
+    if (result === true) setPickupModal(null);
+    return result;
   }
 
   function openReturnPanel() {
@@ -9229,8 +9231,6 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
       {pickupModal && <PickupOverrideModal
         rental={rental}
         defaultMileage={defaultPickupMileage}
-        missingRequirements={[]}
-        override={false}
         onCancel={() => setPickupModal(null)}
         onConfirm={submitPickupOverride}
       />}
@@ -11656,14 +11656,28 @@ function RentalOverrideModal({ title, actionLabel, rental, missingRequirements =
   </div>;
 }
 
-function PickupOverrideModal({ rental, defaultMileage, missingRequirements = [], override, onCancel, onConfirm }) {
-  const dialogRef = useDialogFocus(onCancel);
+function PickupOverrideModal({ rental, defaultMileage, onCancel, onConfirm }) {
+  const [saving, setSaving] = useState(false);
+  const dialogRef = useDialogFocus(saving ? null : onCancel);
+  const [status, setStatus] = useState('loading');
+  const [answer, setAnswer] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const missing = status === 'missing';
+  useEffect(() => {
+    let cancelled = false;
+    setStatus('loading');
+    supabase.rpc('admin_pickup_inspection_status', { p_rental_id: rental.id }).then(({ data }) => {
+      if (!cancelled) setStatus(['signed', 'exempt', 'missing'].includes(data) ? data : 'failed');
+    }, () => { if (!cancelled) setStatus('failed'); });
+    return () => { cancelled = true; };
+  }, [rental.id, attempt]);
   const [startingMileage, setStartingMileage] = useState(defaultMileage ? String(defaultMileage) : '');
   const [error, setError] = useState('');
   const currentMileage = parseMileageInput(rental?.vehicles?.current_mileage);
 
-  function submit(event) {
-    event.preventDefault();
+  async function submit(overrideInspection) {
+    if (saving || !['signed', 'exempt', 'missing'].includes(status) || missing !== overrideInspection) return;
+    if (!dialogRef.current.reportValidity()) return;
     setError('');
     const parsedMileage = parseMileageInput(startingMileage);
     if (parsedMileage === null) {
@@ -11674,34 +11688,54 @@ function PickupOverrideModal({ rental, defaultMileage, missingRequirements = [],
       setError(`Starting mileage cannot be below current vehicle mileage (${formatMiles(currentMileage)}).`);
       return;
     }
-    onConfirm(parsedMileage);
+    setSaving(true);
+    try {
+      const result = await onConfirm(parsedMileage, missing ? answer === 'yes' : null, overrideInspection);
+      if (result === 'missing') setStatus('missing');
+    } catch {
+      setError('Could not confirm pickup. Check the rental status before retrying.');
+    } finally {
+      setSaving(false);
+    }
   }
 
   return <div className="admin-modal-backdrop" role="presentation">
-    <form ref={dialogRef} className="admin-modal" role="dialog" aria-modal="true" aria-label={override ? 'Override Pickup' : 'Mark Vehicle Picked Up'} onSubmit={submit}>
+    <form ref={dialogRef} className="admin-modal" role="dialog" aria-modal="true" aria-label="Mark Vehicle Picked Up" onSubmit={(event) => { event.preventDefault(); submit(false); }}>
       <div className="admin-modal-header">
         <Car size={20} />
         <div>
-          <strong>{override ? 'Override Pickup' : 'Mark Vehicle Picked Up'}</strong>
+          <strong>Mark Vehicle Picked Up</strong>
           <span>{rental.vehicles?.name || 'Vehicle'} • {rental.profiles?.full_name || 'Client'}</span>
         </div>
-        <button type="button" className="admin-close-button" onClick={onCancel} aria-label="Close pickup dialog"><X size={18}/></button>
+        <button type="button" className="admin-close-button" disabled={saving} onClick={onCancel} aria-label="Close pickup dialog"><X size={18}/></button>
       </div>
-      {override && <>
-        <div className="override-warning">
-          <strong>Automatic checklist is incomplete.</strong>
-          <span>This will bypass the missing step(s), mark the rental active, and log the override.</span>
-        </div>
-        <RequirementList requirements={missingRequirements} />
-      </>}
       <label className="field-label modal-field">Starting mileage
         <input type="number" min={currentMileage || 0} max={MILEAGE_MAX} step="1" inputMode="numeric" title={`Whole-number mileage, max ${MILEAGE_MAX.toLocaleString('en-US')}.`} value={startingMileage} onChange={(event) => setStartingMileage(event.target.value)} autoFocus required />
       </label>
       {currentMileage !== null && <small className="modal-hint">Current vehicle mileage: {formatMiles(currentMileage)}</small>}
+      {status === 'loading' && <small role="status">Checking customer inspection…</small>}
+      {status === 'failed' && <div>Couldn’t check the inspection. <button type="button" onClick={() => setAttempt(attempt + 1)}>Retry</button></div>}
+      {status === 'signed' && <small className="modal-hint">Customer inspection signed and photos received.</small>}
+      {missing && <>
+        <label className="field-label modal-field">Did you have the customer inspect the vehicle?
+          <select required value={answer} disabled={saving} onChange={(event) => setAnswer(event.target.value)}>
+            <option value="">Select an answer</option>
+            <option value="yes">Yes</option>
+            <option value="no">No or unsure</option>
+          </select>
+        </label>
+        <div className="override-warning">
+          <strong>No signed customer inspection on file.</strong>
+          <span>Send the inspection from Contact, or override to mark pickup without the signed report. Your answer and override will be logged.</span>
+          <button type="button" disabled={saving} onClick={() => setAttempt(attempt + 1)}>Check again</button>
+        </div>
+      </>}
       {error && <small className="form-error">{error}</small>}
       <div className="mini-actions modal-actions">
-        <button type="button" onClick={onCancel}>Cancel</button>
-        <button type="submit" className={override ? 'override-action' : 'approve'}><Car size={14}/> {override ? 'Override Pickup' : 'Mark Picked Up'}</button>
+        <button type="button" disabled={saving} onClick={onCancel}>Cancel</button>
+        {missing
+          ? <button type="button" className="override-action" disabled={saving || !answer} onClick={() => submit(true)}><ShieldCheck size={14}/> Override inspection &amp; mark picked up</button>
+          : <button type="submit" className="approve" disabled={saving || !['signed','exempt'].includes(status)}><Car size={14}/> Mark Picked Up</button>}
       </div>
     </form>
   </div>;
