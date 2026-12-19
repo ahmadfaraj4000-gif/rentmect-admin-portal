@@ -1,3 +1,4 @@
+import { isStripeCheckout } from './lib/stripeCheckout.js';
 import { MoneyInput } from './MoneyInput.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { buildPaymentAllocation, chargeRemainingCents, depositFirstAllocation } from './lib/paymentAllocation.js';
@@ -11,7 +12,7 @@ export function StripeAllocatedPayment({client,rental,charges,due,depositDue,sta
  useEffect(()=>{if(depositDue!==undefined&&!pending)setForm(f=>({...f,rentalAmount:(due/100).toFixed(2),depositAmount:(depositDue/100).toFixed(2),amount:((due+depositDue+charges.reduce((s,c)=>s+chargeRemainingCents(c),0))/100).toFixed(2)}));},[depositDue!==undefined]);
  const [cancelReview,setCancelReview]=useState(false);
  const lock=useRef(false);
- const active=attempt || (stripePending && {id:stripePending.id,request:stripePending.request,url:stripePending.result?.url?.startsWith('https://checkout.stripe.com/') ? stripePending.result.url : null});
+ const active=attempt || (stripePending && {id:stripePending.id,request:stripePending.request,url:isStripeCheckout(stripePending.result?.url) ? stripePending.result.url : null});
  const request=active?.request;
  const amount=request?.amountCents ?? Math.round(Number(form.amount||0)*100);
  const rent=request?.rentalAmountCents ?? Math.round(Number(form.rentalAmount||0)*100);
@@ -51,7 +52,7 @@ export function StripeAllocatedPayment({client,rental,charges,due,depositDue,sta
    const action=mode==='cancel'?'admin_cancel_allocated_stripe':collectionMode==='saved_card'?'admin_charge_allocated_stripe':'admin_create_allocated_stripe';
    const {data,error}=onCollect ? {data:await onCollect(id,saved.request,action)} : await client.functions.invoke('stripe-web-hook',{body:{action,rentalId:rental.id,idempotencyKey:id,externalPayment:saved.request}});
    if(error||data?.error){let message=data?.error||error?.message;try{message=(await error?.context?.clone?.().json())?.error||message;}catch{}throw new Error(message||'Unable to confirm payment. Check this same attempt again.');}
-   if(data.status==='requirements' || (data.url && !/^https:\/\/checkout\.stripe\.com\//i.test(data.url))){
+   if(data.status==='requirements' || (data.url && !isStripeCheckout(data.url))){
     setReview(null);
     setError('Direct Stripe checkout is unavailable. Check payment status before trying again.');
     return;
@@ -68,6 +69,7 @@ export function StripeAllocatedPayment({client,rental,charges,due,depositDue,sta
  if(done)return <div className="stripe-allocated-payment"><p role="status">{money(done.amountCents)} received through Stripe. {money(done.creditAmountCents||0)} retained as customer credit.</p></div>;
  return <div className="stripe-allocated-payment">
   <p>Enter the amount to collect through Stripe. Money goes to the security deposit first, then rental, then additional charges. Changing the amount updates these selections. Any excess becomes customer credit for this rental.</p>
+  {request?.origin==='customer_booking' && <p role="status">The client has an open checkout. Check its status before cancelling or starting another payment.</p>}
   {needsSteps && <p role="status"><strong>Booking requirements</strong> · Still needed — {missing.join(', ')}. Stripe Checkout collects payment only. The renter must still complete these steps.</p>}
   {blocked&&<p role="alert">An external payment is unfinished. Resume or cancel it in External payments first.</p>}
   <fieldset className="flexible-payment-fields" disabled={busy||!!active||!!blocked||!state}>

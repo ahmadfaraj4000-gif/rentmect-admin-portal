@@ -1,3 +1,4 @@
+import { isStripeCheckout } from './lib/stripeCheckout.js';
 import { MoneyInput } from './MoneyInput.jsx';
 import React, {useRef,useState} from 'react';
 const amountText=n=>Number(n||0).toFixed(2);
@@ -18,7 +19,7 @@ export function StripeReceiveActions({targets=[],onCreate,onEmail,onOpen,onSaved
    if(kind==='saved'){if(target.id!=='rental' && (Math.round(value*100)!==Math.round(target.amount*100)||!target.charge))throw Error('Select the full charge balance for the existing saved-card flow.');const success=await onSavedCard({...target,amount:value});if(success)setPaid(true);return;}
    if(kind==='open'){await onOpen({...target,amount:value});return;}
    const link=url||await onCreate({...target,amount:value});
-   if(!link||!/^https:\/\//.test(link))throw Error('Stripe did not return a payment link. Please try again.');
+   if(!isStripeCheckout(link))throw Error('Stripe did not return a payment link. Please try again.');
    setUrl(link);
    if(kind==='copy'){try{await navigator.clipboard.writeText(link);setCopied(true);}catch{setError('Copy was blocked. Select the Stripe link below and copy it.');}}
    if(kind==='email')onEmail?.({...target,amount:value},link,'email');
