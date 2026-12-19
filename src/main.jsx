@@ -1,3 +1,4 @@
+import { isStripeCheckout } from './lib/stripeCheckout.js';
 import {pickupCorrection} from './lib/pickupCorrection.js'
 import {TollBalance} from './TollBalance.jsx'
 import {AgreementEditor,useAgreementFields} from './AgreementFields.jsx'
@@ -4139,20 +4140,15 @@ function App() {
         cancelUrl,
       },
     }));
-    if (!error && data?.status==='requirements') {
-      const message='The renter must complete '+data.missing.join(', ')+'. The booking link takes them there before payment.';
-      if(mode==='saved') {checkoutWindow?.close();throw new Error(message);}
-      notify(message);
-    }
     if (!error && data?.noPaymentRequired) {
       checkoutWindow?.close();
       notify('The 100% discount completed this booking with the security deposit waived. No Stripe payment link was needed.', 'success');
       loadAllData({ silent: true });
       return 'completed-with-discount';
     }
-    if (error || data?.error || !data?.url) {
+    if (error || data?.error || !isStripeCheckout(data?.url)) {
       checkoutWindow?.close();
-      notify(data?.error || error?.message || 'The secure Stripe payment session could not be created.');
+      notify(data?.error || error?.message || 'Stripe checkout unavailable. Check for an open payment before retrying.');
       return null;
     }
     if (mode === 'saved') {
@@ -4205,7 +4201,7 @@ function App() {
     const { data, error } = await supabase.functions.invoke('stripe-web-hook', {
       body: { ...body, successUrl, cancelUrl },
     });
-    if (error || data?.error || !data?.url) {
+    if (error || data?.error || !isStripeCheckout(data?.url)) {
       let detail = data?.error || error?.message || 'The secure Stripe payment link could not be created.';
       try {
         const payload = await error?.context?.clone?.().json();
@@ -6124,7 +6120,7 @@ function CustomerContactModal({ profile: initialProfile, rentals, emailTemplates
     Promise.resolve(paymentLinkFactory())
       .then((url) => {
         if (paymentLinkRequest.current !== requestId) return;
-        if (!url) throw new Error('Stripe did not return a checkout URL.');
+        if (!isStripeCheckout(url)) throw new Error('Stripe did not return a checkout URL.');
         setPaymentLink({ loading: false, url, error: '', copied: false });
       })
       .catch((linkError) => {
@@ -6251,7 +6247,7 @@ function CustomerContactModal({ profile: initialProfile, rentals, emailTemplates
             paymentLinkRequest.current = requestId;
             setPaymentLink({ loading: true, url: '', error: '', copied: false });
             Promise.resolve(createPaymentLinkRef.current?.()).then((url) => {
-              if (paymentLinkRequest.current === requestId) setPaymentLink({ loading: false, url: url || '', error: url ? '' : 'Stripe did not return a checkout URL.', copied: false });
+              if (paymentLinkRequest.current === requestId) setPaymentLink({ loading: false, url: isStripeCheckout(url) ? url : '', error: isStripeCheckout(url) ? '' : 'Stripe did not return a checkout URL.', copied: false });
             }).catch((linkError) => {
               if (paymentLinkRequest.current === requestId) setPaymentLink({ loading: false, url: '', error: linkError instanceof Error ? linkError.message : 'The Stripe checkout URL could not be created.', copied: false });
             });
