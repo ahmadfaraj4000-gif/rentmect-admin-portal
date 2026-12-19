@@ -11,7 +11,7 @@ export function StripeAllocatedPayment({client,rental,charges,due,depositDue,sta
  useEffect(()=>{if(depositDue!==undefined&&!pending)setForm(f=>({...f,rentalAmount:(due/100).toFixed(2),depositAmount:(depositDue/100).toFixed(2),amount:((due+depositDue+charges.reduce((s,c)=>s+chargeRemainingCents(c),0))/100).toFixed(2)}));},[depositDue!==undefined]);
  const [cancelReview,setCancelReview]=useState(false);
  const lock=useRef(false);
- const active=attempt || (stripePending && {id:stripePending.id,request:stripePending.request,url:stripePending.result?.url});
+ const active=attempt || (stripePending && {id:stripePending.id,request:stripePending.request,url:stripePending.result?.url?.startsWith('https://checkout.stripe.com/') ? stripePending.result.url : null});
  const request=active?.request;
  const amount=request?.amountCents ?? Math.round(Number(form.amount||0)*100);
  const rent=request?.rentalAmountCents ?? Math.round(Number(form.rentalAmount||0)*100);
@@ -46,15 +46,14 @@ export function StripeAllocatedPayment({client,rental,charges,due,depositDue,sta
   const id=active?.id||crypto.randomUUID();
   const req=active?.request||value;
   const collectionMode=req?.collectionMode || (mode==='card'?'saved_card':'checkout');
-  const saved={id,request:{...req,collectionMode},url:active?.url};setAttempt(saved);
+  const saved={id,request:{...req,collectionMode,...(!active && collectionMode==='checkout' && bookingPayment ? {origin:'admin_checkout'} : {})},url:active?.url};setAttempt(saved);
   try{
    const action=mode==='cancel'?'admin_cancel_allocated_stripe':collectionMode==='saved_card'?'admin_charge_allocated_stripe':'admin_create_allocated_stripe';
    const {data,error}=onCollect ? {data:await onCollect(id,saved.request,action)} : await client.functions.invoke('stripe-web-hook',{body:{action,rentalId:rental.id,idempotencyKey:id,externalPayment:saved.request}});
    if(error||data?.error){let message=data?.error||error?.message;try{message=(await error?.context?.clone?.().json())?.error||message;}catch{}throw new Error(message||'Unable to confirm payment. Check this same attempt again.');}
-   if(data.status==='requirements'){
-    setMissing(data.missing);
-    setAttempt({...saved,url:data.url,guided:true});setReview(null);
-    setNotice('Booking link ready. The customer will complete the remaining steps before reviewing this payment. No card has been charged.');
+   if(data.status==='requirements' || (data.url && !/^https:\/\/checkout\.stripe\.com\//i.test(data.url))){
+    setReview(null);
+    setError('Direct Stripe checkout is unavailable. Check payment status before trying again.');
     return;
    }
    if(data.status==='posted'){setDone(data);setReview(null);await onRefresh?.();return;}
@@ -69,7 +68,7 @@ export function StripeAllocatedPayment({client,rental,charges,due,depositDue,sta
  if(done)return <div className="stripe-allocated-payment"><p role="status">{money(done.amountCents)} received through Stripe. {money(done.creditAmountCents||0)} retained as customer credit.</p></div>;
  return <div className="stripe-allocated-payment">
   <p>Enter the amount to collect through Stripe. Money goes to the security deposit first, then rental, then additional charges. Changing the amount updates these selections. Any excess becomes customer credit for this rental.</p>
-  {needsSteps && <p role="status"><strong>Before the first payment</strong> · Still needed — {missing.join(', ')}. Send a booking link so the renter can finish these steps and review this amount. A new booking link replaces the previous request.</p>}
+  {needsSteps && <p role="status"><strong>Booking requirements</strong> · Still needed — {missing.join(', ')}. Stripe Checkout collects payment only. The renter must still complete these steps.</p>}
   {blocked&&<p role="alert">An external payment is unfinished. Resume or cancel it in External payments first.</p>}
   <fieldset className="flexible-payment-fields" disabled={busy||!!active||!!blocked||!state}>
    <label>Stripe payment amount<MoneyInput type="number" step="0.01" min="0.50" inputMode="decimal" value={request?(amount/100).toFixed(2):form.amount} onChange={e=>change('amount',e.target.value)}/></label>
@@ -80,21 +79,21 @@ export function StripeAllocatedPayment({client,rental,charges,due,depositDue,sta
    </div>
   </fieldset>
   <dl className="allocation-review"><dt>Stripe amount</dt><dd>{money(amount||0)}</dd><dt>Selected for security deposit</dt><dd>{money(deposit||0)}</dd><dt>Selected for rental</dt><dd>{money(rent||0)}</dd><dt>Additional charges / tolls</dt><dd>{money(extras||0)}</dd><dt>{credit<0?'Selected amount exceeds payment by':'Left as customer credit'}</dt><dd>{money(Math.abs(credit)||0)}</dd></dl>
-  {review?<div className="receipt-confirmation"><strong>Confirm {review.mode==='card'?'saved-card charge':needsSteps?'booking link':'Stripe payment link'}</strong><p>Collect {money(review.request.amountCents)}: {money(review.request.depositAmountCents||0)} to security deposit, {money(review.request.rentalAmountCents)} to rental, {money(review.request.charges.reduce((s,c)=>s+c.amountCents,0))} to selected charges, and {money(review.request.creditAmountCents)} as credit. {review.mode==='card'?'Confirming will charge the saved card now.':'Creating a link does not mark the payment as received.'}</p><div className="stripe-action-row">
-    <button className="stripe-primary" type="button" disabled={busy} onClick={()=>perform(review.mode)}>{busy?'Checking Stripe…':review.mode==='card'?'Confirm and charge saved card':needsSteps?'Confirm and create booking link':'Confirm and create Stripe link'}</button>
+  {review?<div className="receipt-confirmation"><strong>Confirm {review.mode==='card'?'saved-card charge':'Stripe payment link'}</strong><p>Collect {money(review.request.amountCents)}: {money(review.request.depositAmountCents||0)} to security deposit, {money(review.request.rentalAmountCents)} to rental, {money(review.request.charges.reduce((s,c)=>s+c.amountCents,0))} to selected charges, and {money(review.request.creditAmountCents)} as credit. {review.mode==='card'?'Confirming will charge the saved card now.':'Creating a link does not mark the payment as received.'}</p><div className="stripe-action-row">
+    <button className="stripe-primary" type="button" disabled={busy} onClick={()=>perform(review.mode)}>{busy?'Checking Stripe…':review.mode==='card'?'Confirm and charge saved card':'Confirm and create Stripe link'}</button>
     <button type="button" disabled={busy} onClick={()=>setReview(null)}>Back to edit</button>
   </div></div>:!active ? <div className="stripe-action-row">
-    <button className="stripe-primary" type="button" disabled={busy||!!blocked||!state} onClick={()=>prepare('link')}>{needsSteps?'Create booking link':'Create Stripe link'}</button>
+    <button className="stripe-primary" type="button" disabled={busy||!!blocked||!state} onClick={()=>prepare('link')}>{'Create Stripe link'}</button>
     <button type="button" disabled={busy||!!blocked||!state||needsSteps} onClick={()=>prepare('card')}>Charge saved card</button>
   </div> : <>
     <div className="stripe-action-row">
-      <strong role="status">{active.guided?'Booking steps requested':'Awaiting payment'} · {money(amount)}</strong>
+      <strong role="status">{'Awaiting payment'} · {money(amount)}</strong>
       <button type="button" disabled={busy} onClick={()=>perform('status')}>{busy?'Checking Stripe…':'Check payment status'}</button>
     </div>
     {active.url && <div className="stripe-action-row">
-      <a className="stripe-primary" href={active.url} target="_blank" rel="noopener noreferrer">{active.guided?'Open booking link':'Open Stripe link'}</a>
+      <a className="stripe-primary" href={active.url} target="_blank" rel="noopener noreferrer">{'Open Stripe link'}</a>
       <button type="button" disabled={busy} onClick={async()=>{
-        try { await navigator.clipboard.writeText(active.url); setNotice(active.guided?'Booking link copied.':'Stripe payment link copied.'); }
+        try { await navigator.clipboard.writeText(active.url); setNotice('Stripe payment link copied.'); }
         catch { setError('Copy failed. Open the link and copy its address.'); }
       }}>Copy link</button>
       <button type="button" disabled={busy||!onEmail} onClick={()=>onEmail({id:rental.id,kind:'rental',rental,paymentReceiptId:active.id,amount:amount/100,label:'Allocated rental payment'},active.url,'email')}>Email link</button>

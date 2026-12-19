@@ -39,6 +39,7 @@ try{
   const page=await browser.newPage({viewport}),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/fixture/**',async route=>{
    const url=route.request().url();let data=[];
+   if(url.includes('booking_payment_checklist'))data=['signed agreement'];
    if(url.includes('admin_flexible_payment_state')){const receipt=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('receipt')||'null'));data={version:2,availableCreditCents:20000,receipts:receipt?[receipt]:[],allocations:[]};}
    if(url.includes('get_rental_account'))data={invoice_total:536.1000000000001,net_paid:457.4};
    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
@@ -128,6 +129,8 @@ try{
   await page.getByLabel('Stripe payment amount').fill('200.00');
   await page.getByRole('button',{name:'Create Stripe link',exact:true}).click();
   await page.getByRole('button',{name:'Confirm and create Stripe link',exact:true}).click();
+  assert.equal((await page.evaluate(()=>window.stripeCalls))[0].request.origin,'admin_checkout');
+  assert.equal(await page.getByRole('link',{name:'Open Stripe link'}).getAttribute('href'),'https://checkout.stripe.com/c/pay/cs_test_allocated');
   await page.getByRole('button',{name:'Copy link',exact:true}).click();
   await page.getByText('Stripe payment link copied.',{exact:true}).waitFor();
   assert.equal((await page.evaluate(()=>window.stripeCalls))[0].request.creditAmountCents,4530);
