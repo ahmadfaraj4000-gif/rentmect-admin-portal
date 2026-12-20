@@ -117,7 +117,7 @@ export function AdminCardPayment({client,rental,request,onBack,onBusyChange,onSu
     {!pending && <>
       <div className="admin-card-fields" ref={host}/>
       {!ready && !error && <p role="status">Loading secure card fields…</p>}
-      <small>Card details go directly to Stripe.</small>
+      <small>By clicking Pay, you confirm the cardholder agreed to save this card with Stripe for authorized charges on this rental.</small>
     </>}
     {error && <p role="alert" className="form-error">{error}</p>}
     {pending && !busy && !error && <p>A payment was started. Checking will cancel it if still unpaid.</p>}
