@@ -19,6 +19,7 @@ export function FlexibleReceivePayment({ client, rental, charges = [], rentalDue
   const due = state?.depositAllocationsEnabled ? (canCollectRent ? state.dueParts.rentalDueCents : 0) : canCollectRent ? Math.round(Number(rentalDue || 0) * 100) : 0;
   const totalDueAmount = ((due + (depositDue || 0) + eligible.reduce((sum, c) => sum + chargeRemainingCents(c), 0)) / 100).toFixed(2);
   const initialAllocationsJson = JSON.stringify(Object.fromEntries(eligible.map(c => [c.id, (chargeRemainingCents(c) / 100).toFixed(2)])));
+  const [cardSubmitted,setCardSubmitted]=useState(false);
   const [tab, setTab] = useState(initialTab);
 
   const [form, setForm, clearDraft] = useTaskDraft(`flex-payment:${rental.id}`, {
@@ -79,7 +80,7 @@ export function FlexibleReceivePayment({ client, rental, charges = [], rentalDue
   }
   function allocate(id, value) { const next = { ...allocations }; if (value === null) delete next[id]; else next[id] = value; change('allocationsJson', JSON.stringify(next)); }
   async function submit(event) {
-    event.preventDefault(); if (tab !== 'external' || submitLock.current || !state || !form.confirmed || insufficientCredit) return;
+    event.preventDefault(); if (tab !== 'external' || busy || state?.receipts?.some(r=>r.status==='pending'&&r.funding_kind==='stripe') || submitLock.current || !state || !form.confirmed || insufficientCredit) return;
     submitLock.current = true; setBusy(true); setError('');
     try {
       const request = pending || buildPaymentAllocation({ charges: eligible, rentalDueCents: due, depositDueCents: depositDue, availableCreditCents: state.availableCreditCents,
@@ -112,9 +113,9 @@ export function FlexibleReceivePayment({ client, rental, charges = [], rentalDue
   }
   return createPortal(<div className="admin-modal-backdrop rental-ledger-dialog-backdrop"><form className="admin-modal flexible-payment-dialog" ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="flex-payment-title" onSubmit={submit} onKeyDown={keyboard}>
     <header className="admin-modal-header"><div><strong id="flex-payment-title">{state?.receipts?.some(r => r.status === 'pending') ? 'Resume Payment' : 'Take Payment'}</strong><span>{rental.vehicles?.name} · {rental.profiles?.full_name}</span></div><button type="button" disabled={busy} onClick={onClose} aria-label="Close payment dialog">×</button></header>
-    <div className="payment-dialog-scroll"><div className="rp-payment-tabs" role="tablist" aria-label="Payment method">{['external','stripe'].map(t => <button key={t} type="button" role="tab" aria-selected={tab === t} disabled={busy} onClick={() => setTab(t)}>{t === 'external' ? 'External payments' : 'Stripe payments'}</button>)}</div>
+    <div className="payment-dialog-scroll"><div className="rp-payment-tabs" role="tablist" aria-label="Payment method">{['external','stripe'].map(t => <button key={t} type="button" role="tab" aria-selected={tab === t} disabled={busy || (cardSubmitted && t==='external')} onClick={()=>setTab(t)}>{t === 'external' ? 'External payments' : 'Stripe payments'}</button>)}</div>
     <div role="tabpanel" aria-label="Stripe payments" hidden={tab !== 'stripe'}>
-      <StripeAllocatedPayment client={client} rental={rental} charges={eligible} due={due} depositDue={depositDue} state={state} onBusyChange={setBusy} canCollectRent={canCollectRent} onCollect={onRecord ? (id,request,action)=>onRecord(rental.id,id,request,action) : undefined} onEmail={onStripeEmail} onRefresh={async()=>{const {data,error}=await client.rpc('admin_flexible_payment_state',{p_rental_id:rental.id});if(error)throw error;setState(data);}}/>
+      <StripeAllocatedPayment visible={tab==='stripe'} onCardSubmitted={setCardSubmitted} onClose={onClose} client={client} rental={rental} charges={eligible} due={due} depositDue={depositDue} state={state} onBusyChange={setBusy} canCollectRent={canCollectRent} onCollect={onRecord ? (id,request,action)=>onRecord(rental.id,id,request,action) : undefined} onEmail={onStripeEmail} onRefresh={async()=>{const {data,error}=await client.rpc('admin_flexible_payment_state',{p_rental_id:rental.id});if(error)throw error;setState(data);}}/>
 
     </div>
     <div role="tabpanel" aria-label="External payments" hidden={tab !== 'external'}>

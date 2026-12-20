@@ -1,10 +1,13 @@
+import { AdminCardPayment } from './AdminCardPayment.jsx';
 import { isStripeCheckout } from './lib/stripeCheckout.js';
 import { MoneyInput } from './MoneyInput.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { buildPaymentAllocation, chargeRemainingCents, depositFirstAllocation } from './lib/paymentAllocation.js';
 const money = n => new Intl.NumberFormat('en-US', {style:'currency',currency:'USD'}).format(n / 100);
 const today = () => new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-export function StripeAllocatedPayment({client,rental,charges,due,depositDue,state,onEmail,onRefresh,onCollect,onBusyChange,canCollectRent=true}) {
+export function StripeAllocatedPayment({visible=true,onCardSubmitted,onClose,client,rental,charges,due,depositDue,state,onEmail,onRefresh,onCollect,onBusyChange,canCollectRent=true}) {
+ const [card,setCard]=useState(null);
+ useEffect(()=>{if(!visible)setCard(null);},[visible]);
  const pending = state?.receipts?.find(r=>r.status==='pending');
  const stripePending = pending?.funding_kind==='stripe' ? pending : null;
  const [form,setForm]=useState(()=>({amount:((due+(depositDue||0)+charges.reduce((s,c)=>s+chargeRemainingCents(c),0))/100).toFixed(2),rentalAmount:(due/100).toFixed(2),depositAmount:((depositDue||0)/100).toFixed(2),allocations:Object.fromEntries(charges.map(c=>[c.id,(chargeRemainingCents(c)/100).toFixed(2)]))}));
@@ -39,6 +42,7 @@ export function StripeAllocatedPayment({client,rental,charges,due,depositDue,sta
    const value=request || buildPaymentAllocation({charges,rentalDueCents:due,depositDueCents:depositDue,form:{...form,funding:'stripe',paymentMethod:'card',receivedDate:today(),confirmed:true}});
    if(value.amountCents<50)throw new Error('Enter at least $0.50 for Stripe.');
    if(value.creditAmountCents>0&&!canCollectRent)throw new Error('Payment collection permission is required to retain customer credit.');
+   if(mode==='embedded'){setCard(value);return;}
    setReview({mode,request:value});
   }catch(e){setError(e.message);}
  }
@@ -66,7 +70,23 @@ export function StripeAllocatedPayment({client,rental,charges,due,depositDue,sta
   }catch(e){setError(e.message);}
   finally{setBusy(false);onBusyChange?.(false);lock.current=false;}
  }
- if(done)return <div className="stripe-allocated-payment"><p role="status">{money(done.amountCents)} received through Stripe. {money(done.creditAmountCents||0)} retained as customer credit.</p></div>;
+ if(done)return <div className="stripe-allocated-payment"><p role="status">{money(done.amountCents)} received through Stripe. {money(done.creditAmountCents||0)} retained as customer credit.</p><button type="button" onClick={onClose}>Done</button></div>;
+ const recover=stripePending?.request?.adminCard ? stripePending : null;
+ if((card && visible) || recover) return <AdminCardPayment client={client} rental={rental} request={recover?.request || card}
+   recover={recover} onBack={()=>setCard(null)} onBusyChange={onBusyChange} onSubmitted={()=>onCardSubmitted(true)}
+   onResolve={async id=>{
+     if(onCollect)return onCollect(id,null,'admin_card_resolve');
+     const {data,error}=await client.functions.invoke('stripe-web-hook',{body:{action:'admin_card_resolve',rentalId:rental.id,idempotencyKey:id}});
+     if(error)throw error;
+     return data;
+   }}
+   onFinish={async(result,message)=>{
+     await onRefresh?.();
+     onCardSubmitted(result.status==='posted');
+     if(result.status==='posted')setDone(result);
+     else setError(message || 'Card payment closed. No new payment was taken.');
+     setCard(null);
+   }}/>;
  return <div className="stripe-allocated-payment">
   <p>Enter the amount to collect through Stripe. Money goes to the security deposit first, then rental, then additional charges. Changing the amount updates these selections. Any excess becomes customer credit for this rental.</p>
   {request?.origin==='customer_booking' && <p role="status">The client has an open checkout. Check its status before cancelling or starting another payment.</p>}
@@ -85,7 +105,8 @@ export function StripeAllocatedPayment({client,rental,charges,due,depositDue,sta
     <button className="stripe-primary" type="button" disabled={busy} onClick={()=>perform(review.mode)}>{busy?'Checking Stripe…':review.mode==='card'?'Confirm and charge saved card':'Confirm and create Stripe link'}</button>
     <button type="button" disabled={busy} onClick={()=>setReview(null)}>Back to edit</button>
   </div></div>:!active ? <div className="stripe-action-row">
-    <button className="stripe-primary" type="button" disabled={busy||!!blocked||!state} onClick={()=>prepare('link')}>{'Create Stripe link'}</button>
+    {canCollectRent&&<button className="stripe-primary" type="button" disabled={busy||!!blocked||!state} onClick={()=>prepare('embedded')}>Create Stripe Payment</button>}
+    <button type="button" disabled={busy||!!blocked||!state} onClick={()=>prepare('link')}>{'Create Stripe link'}</button>
     <button type="button" disabled={busy||!!blocked||!state||needsSteps} onClick={()=>prepare('card')}>Charge saved card</button>
   </div> : <>
     <div className="stripe-action-row">

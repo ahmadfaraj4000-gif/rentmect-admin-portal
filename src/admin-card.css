@@ -1,0 +1,14 @@
+.admin-card {
+  display:grid; gap:16px; box-sizing:border-box; width:min(100%,540px); min-width:0;
+  margin:16px auto; padding:clamp(12px,3vw,26px); border:1px solid #d8e3df;
+  background:white; border-radius:14px; color:#182a23; grid-template-columns:minmax(0,1fr);
+}
+.admin-card-heading {display:flex;align-items:center;gap:8px;font-weight:650;color:#164934}
+.admin-card > strong {font-size:30px;letter-spacing:-.03em}
+.admin-card > p {margin:0;overflow-wrap:anywhere}
+.admin-card small {color:#50665e}
+.admin-card-fields {padding:14px 10px;border:1px solid #afc1b9;border-radius:8px;min-height:20px}
+.admin-card-fields.StripeElement--focus {border-color:#176240;box-shadow:0 0 0 3px #17624026}
+.admin-card button {min-height:46px;border-radius:8px}
+.admin-card button.admin-card-pay {background:#123d2a;color:white;font-weight:650}
+.admin-card button:disabled {opacity:.55}

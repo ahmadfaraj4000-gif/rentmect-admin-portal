@@ -10,7 +10,9 @@ import {buildExternalPayment,eligiblePaymentCharges,paymentCents} from './lib/ex
 const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n);
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 export function ReceivePayment({client,rental,charges,rentalDue,onRecord,onClose,canCollectRent=true,canManageCharges=true,stripeTargets=[],onStripeCreate,onStripeEmail,onStripeOpen,onStripeSavedCard,protectedDeposit=0,initialTab='external'}) {
- const [tab,setTab]=useState(initialTab);
+ const [cardRecovery,setCardRecovery]=useState(null);
+  const [cardSubmitted,setCardSubmitted]=useState(false);
+  const [tab,setTab]=useState(initialTab);
  const [saving,setSaving]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[done,setDone]=useState(null),[recoveryReady,setRecoveryReady]=useState(false);
  const [form,setForm,clearDraft]=useTaskDraft(`receive-payment:${rental.id}`,{
   amount:'0.00',applyToRental:true,paymentMethod:'cash_app',receivedDate:today(),receivedTime:'',reference:'',notes:'',selectedJson:JSON.stringify((canManageCharges ? eligiblePaymentCharges(charges) : []).map(c=>c.id)),receiptId:'',requestJson:'',confirmed:false,
@@ -46,13 +48,14 @@ export function ReceivePayment({client,rental,charges,rentalDue,onRecord,onClose
  useEffect(()=>{const previous=document.activeElement;dialog.current?.focus();return()=>previous?.focus?.();},[]);
  useEffect(()=>{let active=true;(async()=>{
   try{
-   let q=client.from('external_payment_receipts').select('id,status,request,result').eq('rental_id',rental.id);
+   let q=client.from('external_payment_receipts').select('id,status,request,result,created_at,funding_kind').eq('rental_id',rental.id);
    q=form.receiptId?q.eq('id',form.receiptId):q.eq('status','pending');
    const {data,error}=await q.maybeSingle();if(error)throw error;if(!active)return;
    if(data && ['posted','refunded'].includes(data.status)){setDone(data.result);clearDraft();}
+   else if(data?.status==='pending' && data.funding_kind==='stripe' && data.request?.adminCard){setCardRecovery(data);setTab('stripe');}
    else if(data?.status==='pending')setForm(f=>({...f,receiptId:data.id,requestJson:JSON.stringify(data.request),confirmed:false}));
    else if(data?.status==='cancelled'){clearDraft();setForm(f=>({...f,receiptId:'',requestJson:'',confirmed:false}));}
-   setRecoveryReady(true);
+   setRecoveryReady(!data?.request?.adminCard || data.status!=='pending');
   }catch(e){if(active)setError(e.message);}finally{if(active)setLoading(false);}
  })();return()=>{active=false;};},[rental.id]);
  const change=(key,value)=>{setError('');setForm(f=>({...f,[key==='selected'?'selectedJson':key]:key==='selected'?JSON.stringify(value):value,confirmed:false}));};
@@ -75,10 +78,12 @@ export function ReceivePayment({client,rental,charges,rentalDue,onRecord,onClose
   <header className="rp-header"><div><h2 id="receive-payment-title">Take Payment</h2><p>{rental.vehicles?.name} · {rental.profiles?.full_name}</p></div><button type="button" className="rp-close" disabled={saving} onClick={onClose} aria-label="Close payment dialog">×</button></header>
   <div className="rp-body">
   <div className="rp-payment-tabs" role="tablist" aria-label="Payment method">
-   {['external','stripe'].map(t=><button key={t} type="button" role="tab" aria-selected={tab===t} disabled={saving} onClick={()=>setTab(t)}>{t==='external'?'External payments':'Stripe payments'}</button>)}
+   {['external','stripe'].map(t=><button key={t} type="button" role="tab" aria-selected={tab===t} disabled={saving || (cardSubmitted && t==='external')} onClick={()=>setTab(t)}>{t==='external'?'External payments':'Stripe payments'}</button>)}
   </div>
   <div role="tabpanel" aria-label="Stripe payments" hidden={tab!=='stripe'}>
-   <StripeReceiveActions targets={stripeTargets} onCreate={onStripeCreate} onEmail={onStripeEmail} onOpen={onStripeOpen} onSavedCard={onStripeSavedCard} protectedDeposit={protectedDeposit} disabled={saving||loading||!!pending||!recoveryReady}/>
+   <StripeReceiveActions visible={tab==='stripe'} onCardSubmitted={setCardSubmitted} onClose={onClose} client={client} rental={rental} canCollectRent={canCollectRent}
+    recover={cardRecovery} onBusyChange={setSaving} onResolve={id=>onRecord(rental.id,id,null,'admin_card_resolve')}
+    onResolved={posted=>{setCardRecovery(null);setRecoveryReady(!posted);setCardSubmitted(posted);}} targets={stripeTargets} onCreate={onStripeCreate} onEmail={onStripeEmail} onOpen={onStripeOpen} onSavedCard={onStripeSavedCard} protectedDeposit={protectedDeposit} disabled={saving||loading||!!pending||!recoveryReady}/>
    {pending&&<p>Resume or cancel the unfinished external payment before starting a Stripe payment.</p>}
   </div>
   <div role="tabpanel" aria-label="External payments" hidden={tab!=='external'}>

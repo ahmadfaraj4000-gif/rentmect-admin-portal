@@ -2639,7 +2639,7 @@ function App() {
   }
 
   async function recordExternalTollPayment(rentalId, receiptId, tollPayment, cancel) {
-    if (['admin_create_allocated_stripe','admin_charge_allocated_stripe','admin_cancel_allocated_stripe'].includes(cancel)) {
+    if (['admin_card_resolve','admin_create_allocated_stripe','admin_charge_allocated_stripe','admin_cancel_allocated_stripe'].includes(cancel)) {
       const {data,error}=await supabase.functions.invoke('stripe-web-hook',{body:{action:cancel,rentalId,idempotencyKey:receiptId,externalPayment:tollPayment}});
       if(error||data?.error){let detail=data?.error||error?.message;try{detail=(await error?.context?.clone?.().json())?.error||detail;}catch{}throw new Error(detail||'Stripe payment could not be confirmed.');}
       refreshAfterSavedTask(['core','payments','snapshot']);return data;
