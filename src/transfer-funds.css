@@ -1,26 +1,63 @@
-.tf-dialog{color:#203c34;background:white;width:min(500px,94vw);max-height:94dvh;padding:22px;border:none;border-radius:16px;box-shadow:0 20px 80px #122a2440;box-sizing:border-box;font:14px/1.45 system-ui}
-.tf-dialog::backdrop{background:#142d2aac;backdrop-filter:blur(3px)}
-.tf-dialog h2{margin:0;font-size:21px;letter-spacing:-.6px}
-.tf-dialog label{display:block;font-weight:600}
-.tf-dialog select{width:100%;margin-top:6px}
+.rental-operations-card .rental-card-payment-toolbar:has(.tf-primary,.tf-history){flex-wrap:wrap!important;gap:10px}
+.rental-card-payment-toolbar .tf-history{flex-basis:100%;font-size:14px;overflow-wrap:anywhere}
+.tf-history button{margin-left:8px}
+dialog.tf-dialog{
+  width:min(540px,94vw);max-height:92dvh;margin:auto;padding:0;overflow:auto;
+  color:#173227;background:white;border:0;border-radius:16px;box-shadow:0 20px 80px #122a2440;
+  font:14px/1.45 system-ui;overscroll-behavior:contain;
+}
+.tf-dialog::backdrop{background:#142d2a99;backdrop-filter:blur(3px)}
+.tf-dialog,.tf-dialog *{box-sizing:border-box}
+.tf-dialog form{--pad:24px;display:flex;flex-direction:column;max-height:92dvh;text-align:left;padding:var(--pad);margin:0}
+.tf-dialog .tf-body{min-height:0;overflow:auto;overscroll-behavior:contain;padding:4px 6px 24px;margin:-4px -6px 0;scroll-padding:10px}
+.tf-dialog .tf-body>p:last-child{margin-bottom:0}
+.tf-dialog .tf-head,.tf-dialog .tf-actions{flex:none}
+.tf-dialog .tf-picker [role=option] span{grid-column:1}
+.tf-dialog .tf-picker [role=option] strong{overflow-wrap:anywhere}
+.tf-dialog h2{margin:0;font-size:21px;line-height:1.3;letter-spacing:-.6px;color:#193e30}
+.tf-dialog #tf-title{outline:none}
+.tf-dialog .tf-head{display:grid;grid-template-columns:minmax(0,1fr) 38px;align-items:center;gap:12px;margin-bottom:20px}
+.tf-dialog button,button.tf-primary{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;
+  padding:10px 16px;font:inherit;font-weight:650;color:#193e30;border-radius:9px;
+  border:1px solid #cddad4;background:white;cursor:pointer;width:auto;box-shadow:none;
+}
+.tf-dialog button:disabled{opacity:.52;cursor:default}
+.tf-dialog button:focus-visible{outline:3px solid #75ad8d;outline-offset:2px}
+.tf-dialog .tf-head button{width:38px;height:38px;min-height:38px;padding:0;background:#faefee;border-color:#efcfcb;color:#922f2c}
+.tf-dialog .tf-head button:hover{background:#f6deda}
+button.tf-primary,.tf-dialog button.tf-primary{background:#15583c;color:white;border-color:#15583c}
+.tf-dialog button.tf-primary:enabled:hover{background:#0c402b}
+.tf-dialog .tf-context{display:flex;flex-wrap:wrap;gap:12px 20px;padding:15px 16px;border-radius:10px;background:#f2f6f3;margin-bottom:20px}
+.tf-context div{flex:1 1 145px;font-size:13px;color:#52695f;overflow-wrap:anywhere}
+.tf-context b{display:block;color:#173227;font-size:15px;margin-top:3px}
+.tf-dialog .tf-picker{display:grid;gap:7px;font-weight:650;min-width:0;grid-template-columns:minmax(0,1fr)}
+.tf-picker button[role=combobox]{width:100%;text-align:left;padding:12px 14px;min-height:48px;justify-content:space-between}
+.tf-picker button[role=combobox] span{overflow-wrap:anywhere}
+.tf-picker button small{display:block;font-size:13px;font-weight:450;color:#52695f}
+.tf-picker button[role=combobox] svg{flex:none;color:#15583c}
+.tf-picker button[aria-expanded=true] svg{transform:rotate(180deg)}
+.tf-picker button[aria-expanded=true],.tf-picker button[role=combobox]:hover{border-color:#75ad8d}
+.tf-dialog .tf-picker .customer-search-results{position:static;max-height:min(220px,32dvh);box-shadow:0 4px 14px #12362512;overflow:auto}
+.tf-picker .customer-search-results button[role=option]{display:grid;width:100%;grid-template-columns:1fr auto;justify-items:start;gap:2px;border:0;text-align:left;padding:10px 12px}
+.tf-picker [role=option] svg{grid-column:2;grid-row:1/3;align-self:center}
+.tf-picker [role=option]:is(:hover,[data-active=true]){background:#e1f0e7;color:#0d4f2f}
+.tf-dialog .tf-actions{display:flex;justify-content:flex-end;align-items:center;gap:12px;margin-top:0;padding-top:20px;border-top:1px solid #dce6df}
 .tf-dialog fieldset{margin:16px 0;border:1px solid #d5dfda;padding:15px;border-radius:12px;min-width:0}
-.tf-dialog input{accent-color:#25594a;width:17px;height:17px;margin:0}
+.tf-dialog input[type=checkbox]{accent-color:#15583c;width:17px;height:17px;flex:none;margin:0}
 .tf-row,.tf-dialog label.tf-row,.tf-method{display:flex;align-items:center;gap:9px}
+.tf-dialog label.tf-row{font-weight:600;margin:0}
 .tf-row strong,.tf-row button:last-child{margin-left:auto;font-variant-numeric:tabular-nums}
 .tf-method{font-size:13px;color:#516962;margin-top:9px}
 .tf-summary{background:#edf6ef;padding:16px;border-radius:12px;margin:16px 0;color:#214d40}
 .tf-summary .tf-row+.tf-row{margin-top:6px}
 .tf-dialog hr{border:0;border-top:1px solid #d4e0d9;margin:12px 0}
-.tf-dialog p{color:#506560;font-size:13px}
+.tf-dialog p{color:#506560;font-size:13px;margin:12px 0}
 .tf-dialog .tf-warning,.tf-warning{background:#fff3df;padding:12px;color:#824512;border-radius:8px}
-button.tf-primary,.tf-dialog button.tf-primary{background:#245943;color:white;border-color:#245943}
-.tf-dialog button,.tf-dialog select,button.tf-primary{padding:10px 13px;font:inherit;color:inherit;border-radius:9px;border:1px solid #cddad4;background:white;cursor:pointer}
-.tf-dialog button,button.tf-primary{display:inline-flex;align-items:center;gap:8px;font-weight:600}
-.tf-dialog button:disabled{opacity:.5;cursor:default}
-button.tf-primary{background:#245943;color:white;border-color:#245943}
-.rental-operations-card .rental-card-payment-toolbar:has(.tf-primary,.tf-history){flex-wrap:wrap!important;gap:10px}
-.rental-card-payment-toolbar .tf-history{flex-basis:100%;font-size:14px;overflow-wrap:anywhere}
-.tf-history button{margin-left:8px}
-.tf-dialog select{min-width:0;max-width:100%;box-sizing:border-box}
-.tf-dialog form{display:block;text-align:left}
-.tf-dialog .tf-row{justify-content:flex-start}
+@media(max-width:480px){
+  .tf-dialog form{--pad:18px}
+  .tf-dialog .tf-actions{gap:10px}
+  .tf-dialog .tf-actions button{padding:10px 12px;min-height:44px}
+  .tf-dialog .tf-context{gap:10px;flex-direction:column}
+  .tf-dialog .tf-context div{flex:auto}
+}

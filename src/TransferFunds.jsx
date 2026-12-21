@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {ArrowRightLeft, X, ShieldCheck, CreditCard, Banknote, CheckCircle2} from 'lucide-react';
+import {createPortal} from 'react-dom';
+import {ChevronDown, Check, ArrowRightLeft, X, ShieldCheck, CreditCard, Banknote, CheckCircle2} from 'lucide-react';
 import './transfer-funds.css';
 
 export const money=n=>Number(n).toLocaleString('en-US',{style:'currency',currency:'USD'});
@@ -65,6 +66,52 @@ export function TransferFunds({quote:q,sourceName,targets,onConfirm,onView,onRef
   return <><button className="tf-primary" type="button" onClick={()=>setOpen(true)}><ArrowRightLeft size={16}/>Transfer Funds</button>
     {open&&<TransferDialog {...{q,sourceName,targets,onView}} onConfirm={async req=>{saved.current=await onConfirm(req)}} close={()=>{setOpen(false);if(saved.current)onRefresh?.(saved.current);saved.current=null}}/>}</>;
 }
+const reasons=['Mechanical issue','Accident','Vehicle unavailable','Customer request'].map(name=>({id:name,name}));
+
+function TransferPicker({label,options,value,onChange,disabled}){
+  const id=React.useId();
+  const trigger=useRef(null), list=useRef(null);
+  const [active,setActive]=useState(-1);
+  const index=options.findIndex(item=>item.id===value);
+  const selected=options[index];
+  const open=active>=0;
+  useEffect(()=>{
+    if(open)list.current?.children[active]?.scrollIntoView({block:'nearest'});
+  },[active,open]);
+  function pick(option){
+    setActive(-1);
+    onChange(option.id);
+    trigger.current.focus({preventScroll:true});
+  }
+  function keyDown(e){
+    const key=e.key;
+    if(key==='Tab'){setActive(-1);return}
+    if(!open&&!['ArrowDown','ArrowUp'].includes(key))return;
+    if(!['ArrowDown','ArrowUp','Escape','Home','End','Enter',' '].includes(key))return;
+    e.preventDefault();e.stopPropagation();
+    if(key==='Escape')return setActive(-1);
+    if(key==='Enter'||key===' ')return pick(options[active]);
+    if(key==='Home')return setActive(0);
+    if(key==='End')return setActive(options.length-1);
+    setActive(open?(active+(key==='ArrowDown'?1:-1)+options.length)%options.length:Math.max(0,index));
+  }
+  return <div className="tf-picker">
+    <span id={id+'-label'}>{label}</span>
+    <button type="button" ref={trigger} role="combobox" aria-labelledby={id+'-label'} aria-expanded={open}
+      aria-controls={open?id:undefined} aria-activedescendant={open?id+active:undefined} disabled={disabled}
+      onClick={()=>{trigger.current.focus({preventScroll:true});setActive(open?-1:Math.max(0,index))}}
+      onBlur={()=>setActive(-1)} onKeyDown={keyDown}>
+      <span>{selected?.name||'Select a reservation'}{selected?.dates&&<small>{selected.dates}</small>}</span><ChevronDown size={19}/>
+    </button>
+    {open&&<div ref={list} className="customer-search-results" role="listbox" id={id} aria-labelledby={id+'-label'}>
+      {options.map((item,i)=><button key={item.id} type="button" role="option" tabIndex={-1} id={id+i}
+        aria-selected={i===index} data-active={i===active} onMouseDown={e=>e.preventDefault()} onClick={()=>pick(item)}>
+        <strong>{item.name}</strong>{item.dates&&<span>{item.dates}</span>}{i===index&&<Check size={17}/>}
+      </button>)}
+    </div>}
+  </div>
+}
+
 function TransferDialog({q:fixture,sourceName,targets,onConfirm,onView,close}){
   const ref=useRef(null);
   const [target,setTarget]=useState(''), [reason,setReason]=useState('Mechanical issue');
@@ -81,7 +128,7 @@ function TransferDialog({q:fixture,sourceName,targets,onConfirm,onView,close}){
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[done,setDone]=useState(null);
   const [key]=useState(()=>crypto.randomUUID());
   const dep=deposit?maxDep:0, credit=rent?maxRent:0;
-  useEffect(()=>{const el=ref.current;el.showModal();return ()=>el.close()},[]);
+  useEffect(()=>{const el=ref.current;el.showModal();el.querySelector('h2').focus({preventScroll:true});return ()=>el.close()},[]);
   async function submit(e){
     e.preventDefault();e.stopPropagation();
     if(busy||error||q.blocked||!target||dep+credit<=0)return;
@@ -89,17 +136,19 @@ function TransferDialog({q:fixture,sourceName,targets,onConfirm,onView,close}){
     try{await onConfirm({op:'confirm',source:q.source,target,reason,deposit,rent,key,quote:q});setDone(dep+credit)}
     catch(e){setError(e.message)}finally{setBusy(false)}
   }
-  return <dialog ref={ref} className="tf-dialog" aria-labelledby="tf-title" onCancel={e=>{e.preventDefault();if(!busy)close()}}>
+  return createPortal(<dialog ref={ref} className="tf-dialog" aria-labelledby="tf-title" onCancel={e=>{e.preventDefault();if(!busy)close()}}>
     <form onSubmit={submit}>
-      <div className="tf-row"><h2 id="tf-title">{done?'Transfer complete':'Transfer funds'}</h2><button type="button" aria-label="Close" disabled={busy} onClick={close}><X size={17}/></button></div>
+      <div className="tf-head"><h2 id="tf-title" tabIndex={-1}>{done?'Transfer complete':'Transfer funds'}</h2><button type="button" aria-label="Close" disabled={busy} onClick={close}><X size={17}/></button></div>
       {done?<><div className="tf-summary"><CheckCircle2/><h2>{money(done)} transferred</h2>{sourceName} → {targets.find(t=>t.id===target)?.name}</div>
         <p>Both rental histories have been updated. No new payment was collected.</p>
         <button type="button" className="tf-primary" onClick={()=>{close();onView(target)}}>View new rental</button></>:<>
-      <p>From <b>{sourceName}</b></p>
+      <div className="tf-body">
+      <div className="tf-context">
+        <div>From vehicle<b>{sourceName}</b></div>
+        {targets[0]?.customer&&<div>Customer<b>{targets[0].customer}</b></div>}
+      </div>
       {!targets.length?<p className="tf-warning">No open reservation for this customer. Create a reservation under the same customer account first.</p>:<>
-      {targets[0]?.customer&&<p>Customer · <b>{targets[0].customer}</b></p>}
-      <label>To reservation<select disabled={busy||!!error} required value={target} onChange={e=>choose(e.target.value)}>
-        <option value="">Select a reservation</option>{targets.map(t=><option key={t.id} value={t.id}>{t.customer?t.customer+' · ':''}{t.name} · {t.dates}</option>)}</select></label>
+      <TransferPicker label="To reservation" disabled={busy||!!error} value={target} options={targets} onChange={choose}/>
       {target&&<div className="tf-method"><ShieldCheck size={17}/> Same customer verified</div>}
       {q.blocked?<p className="tf-warning" role="alert">{q.blocked}</p>:target&&<>
       {q.targetHeld>0&&q.depositDue===0&&<p className="tf-warning">This reservation already holds {money(q.targetHeld)}. Its deposit is complete. Only unused rent can be transferred.</p>}
@@ -111,7 +160,7 @@ function TransferDialog({q:fixture,sourceName,targets,onConfirm,onView,close}){
         <label className="tf-row"><input type="checkbox" checked={rent} disabled={!maxRent} onChange={e=>setRent(e.target.checked)}/>Unused prepaid rent<strong>{money(maxRent)}</strong></label>
         {credit>0&&q.unused>credit&&<p>{money(q.unused-credit)} remains for credit review.</p>}
       </fieldset>
-      <label>Reason<select disabled={busy||!!error} value={reason} onChange={e=>setReason(e.target.value)}>{['Mechanical issue','Accident','Vehicle unavailable','Customer request'].map(x=><option key={x}>{x}</option>)}</select></label>
+      <TransferPicker label="Reason" disabled={busy||!!error} value={reason} options={reasons} onChange={setReason}/>
       <div className="tf-summary" aria-live="polite">
         <div className="tf-row">Transfer total<strong>{money(dep+credit)}</strong></div>
         <div className="tf-row">Rent still due<strong>{money(q.rentDue-credit)}</strong></div>
@@ -121,8 +170,9 @@ function TransferDialog({q:fixture,sourceName,targets,onConfirm,onView,close}){
       </div>
       <p>No charge or refund will be issued. Pickup requirements stay in place.</p></>}</>}
       {error&&<p className="tf-warning" role="alert">{error}</p>}
-      <footer className="tf-row"><button type="button" disabled={busy} onClick={close}>Cancel</button>
-      {!q.blocked&&<button className="tf-primary" type="submit" disabled={!target||busy||!!error||dep+credit<=0}>{busy?'Saving…':'Confirm transfer'}</button>}</footer>
+      </div>
+      <div className="tf-actions"><button type="button" disabled={busy} onClick={close}>Cancel</button>
+      {!q.blocked&&<button className="tf-primary" type="submit" disabled={!target||busy||!!error||dep+credit<=0}>{busy?'Saving…':'Confirm transfer'}</button>}</div>
       </>}
-    </form></dialog>
+    </form></dialog>,document.body)
 }
