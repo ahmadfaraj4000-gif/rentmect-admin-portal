@@ -1,0 +1,26 @@
+.tf-dialog{color:#203c34;background:white;width:min(500px,94vw);max-height:94dvh;padding:22px;border:none;border-radius:16px;box-shadow:0 20px 80px #122a2440;box-sizing:border-box;font:14px/1.45 system-ui}
+.tf-dialog::backdrop{background:#142d2aac;backdrop-filter:blur(3px)}
+.tf-dialog h2{margin:0;font-size:21px;letter-spacing:-.6px}
+.tf-dialog label{display:block;font-weight:600}
+.tf-dialog select{width:100%;margin-top:6px}
+.tf-dialog fieldset{margin:16px 0;border:1px solid #d5dfda;padding:15px;border-radius:12px;min-width:0}
+.tf-dialog input{accent-color:#25594a;width:17px;height:17px;margin:0}
+.tf-row,.tf-dialog label.tf-row,.tf-method{display:flex;align-items:center;gap:9px}
+.tf-row strong,.tf-row button:last-child{margin-left:auto;font-variant-numeric:tabular-nums}
+.tf-method{font-size:13px;color:#516962;margin-top:9px}
+.tf-summary{background:#edf6ef;padding:16px;border-radius:12px;margin:16px 0;color:#214d40}
+.tf-summary .tf-row+.tf-row{margin-top:6px}
+.tf-dialog hr{border:0;border-top:1px solid #d4e0d9;margin:12px 0}
+.tf-dialog p{color:#506560;font-size:13px}
+.tf-dialog .tf-warning,.tf-warning{background:#fff3df;padding:12px;color:#824512;border-radius:8px}
+button.tf-primary,.tf-dialog button.tf-primary{background:#245943;color:white;border-color:#245943}
+.tf-dialog button,.tf-dialog select,button.tf-primary{padding:10px 13px;font:inherit;color:inherit;border-radius:9px;border:1px solid #cddad4;background:white;cursor:pointer}
+.tf-dialog button,button.tf-primary{display:inline-flex;align-items:center;gap:8px;font-weight:600}
+.tf-dialog button:disabled{opacity:.5;cursor:default}
+button.tf-primary{background:#245943;color:white;border-color:#245943}
+.rental-operations-card .rental-card-payment-toolbar:has(.tf-primary,.tf-history){flex-wrap:wrap!important;gap:10px}
+.rental-card-payment-toolbar .tf-history{flex-basis:100%;font-size:14px;overflow-wrap:anywhere}
+.tf-history button{margin-left:8px}
+.tf-dialog select{min-width:0;max-width:100%;box-sizing:border-box}
+.tf-dialog form{display:block;text-align:left}
+.tf-dialog .tf-row{justify-content:flex-start}

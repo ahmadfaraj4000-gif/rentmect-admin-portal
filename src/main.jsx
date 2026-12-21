@@ -1,3 +1,4 @@
+import { RentalPaymentToolbar } from './TransferFunds.jsx';
 import { isStripeCheckout } from './lib/stripeCheckout.js';
 import {pickupCorrection} from './lib/pickupCorrection.js'
 import {TollBalance} from './TollBalance.jsx'
@@ -5900,7 +5901,11 @@ function Rentals({ dismissDocumentsNotice, operationsStaff, closedOrder, setClos
             onRequestDetails={() => { setRequestedAction(null); manager.open(row.id); }}
             onRequestAction={(action) => { setRequestedAction({ id: row.id, action }); manager.open(row.id); }} />;
         }
-        return <RentalRow dismissDocumentsNotice={index===0 && dismissDocumentsNotice} onReturnUndone={async (originTab) => {
+        return <RentalRow transferWorkspace={releaseSecurityDeposit && refundRentalPayment && recordTestPayment ? {
+          client:supabase, rental:r,
+          onRefresh:()=>{ manager.invalidate(); void manager.refresh(); },
+          onView:(id,filter='all')=>{manager.invalidate(); manager.setOffset(0); setSearch(''); setRentalFilter(filter); focusRestoredRental(id); manager.open(id);}
+        }:null} dismissDocumentsNotice={index===0 && dismissDocumentsNotice} onReturnUndone={async (originTab) => {
           const saved = rentalFilterOptions().find(option => option.key === originTab);
           const destination = saved?.key || 'all';
           manager.invalidate();
@@ -8579,7 +8584,7 @@ function RentalActivityTimeline({ events = [] }) {
   </div>;
 }
 
-function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, onRentalRemoved, summaryOnly = false, summary = {}, onRequestDetails, onRequestAction, initialAction, initiallyExpanded = false, onCloseDetails, onOpenReviewedRentalArchive, onInteract, refreshing = false, reviewedDepositApplied, rental, showNeedsActionSummary = false, rentalPayments = [], updateRentalStatus, updateRentalPaymentDeadline, restoreCancelledRental, completeRentalReturn, releaseSecurityDeposit, refundRentalPayment, adjustExternalRentalPayment, externalPaymentActions = [], rentalRefunds = [], recordLocalDepositRelease, depositAllocations = [], recordTestPayment, recordExtensionPayment, cancelApprovedExtension, extensionRequests = [], emergencyExceptions = [], emergencyAuthorized, activateRentalWithEmergencyException, addEmergencyExceptionScope, resolveEmergencyExceptionScope, vehicles = [], reports = [], decideExtension, sendManualReminder, detailed, rentalDocuments = [], allDocuments = [], openDocument, markDocument, deleteDocument, rentalCharges = [], serviceFees = [], addRentalCharge, changeAdditionalCharge, waiveRentalCharge, chargeRentalSavedCard, recordExternalRentalCharge, recordExternalTollPayment, previewRentalAmendment, applyRentalAmendment, previewManualRentalDiscount, applyManualRentalDiscount, emailTemplates = [], smsTemplates = [], notify, sendBookingCompletionLink, uploadAdminBookingDocument, createAdminPaymentLink, createManualStripePaymentLink, stepCompletions = [], completeAdminRentalStep, signAdminRentalAgreement }) {
+function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff, onReturnUndone, onRentalRemoved, summaryOnly = false, summary = {}, onRequestDetails, onRequestAction, initialAction, initiallyExpanded = false, onCloseDetails, onOpenReviewedRentalArchive, onInteract, refreshing = false, reviewedDepositApplied, rental, showNeedsActionSummary = false, rentalPayments = [], updateRentalStatus, updateRentalPaymentDeadline, restoreCancelledRental, completeRentalReturn, releaseSecurityDeposit, refundRentalPayment, adjustExternalRentalPayment, externalPaymentActions = [], rentalRefunds = [], recordLocalDepositRelease, depositAllocations = [], recordTestPayment, recordExtensionPayment, cancelApprovedExtension, extensionRequests = [], emergencyExceptions = [], emergencyAuthorized, activateRentalWithEmergencyException, addEmergencyExceptionScope, resolveEmergencyExceptionScope, vehicles = [], reports = [], decideExtension, sendManualReminder, detailed, rentalDocuments = [], allDocuments = [], openDocument, markDocument, deleteDocument, rentalCharges = [], serviceFees = [], addRentalCharge, changeAdditionalCharge, waiveRentalCharge, chargeRentalSavedCard, recordExternalRentalCharge, recordExternalTollPayment, previewRentalAmendment, applyRentalAmendment, previewManualRentalDiscount, applyManualRentalDiscount, emailTemplates = [], smsTemplates = [], notify, sendBookingCompletionLink, uploadAdminBookingDocument, createAdminPaymentLink, createManualStripePaymentLink, stepCompletions = [], completeAdminRentalStep, signAdminRentalAgreement }) {
   const [receivePaymentOpen, setReceivePaymentOpen] = useState(false);
   const [receivePaymentTab,setReceivePaymentTab]=useState('external');
   const flexiblePaymentsEnabled = import.meta.env.VITE_FLEXIBLE_PAYMENTS === 'true';
@@ -9049,13 +9054,13 @@ function RentalRow({ dismissDocumentsNotice, operationsStaff, onReturnUndone, on
 
     {detailsExpanded && <div className="rental-card-expanded-content" id={`rental-expanded-details-${rental.id}`}>
 
-    <div className="rental-card-payment-toolbar">
+    <RentalPaymentToolbar transfer={transferWorkspace}>
       {(depositReviewRequired || rental.status === 'completed') && releaseSecurityDeposit && <button type="button" className="approve" onClick={() => setDepositReviewOpen(true)}><DollarSign size={15}/> Return deposit &amp; credit</button>}
 
       {(rental.status === 'completed' || flexiblePaymentsEnabled || import.meta.env.VITE_UNIFIED_EXTERNAL_PAYMENTS === 'true' || rental.pending_external_payment_id) && recordExternalTollPayment && rental.status !== 'cancelled' && <button type="button" id={`take-payment-${rental.id}`} className="approve" onClick={() => openReceivePayment()}>{hasPendingPayment ? 'Resume Payment' : 'Take Payment'}</button>}
       {applyManualRentalDiscount && rental.status !== 'cancelled' && <button type="button" onClick={() => setDiscountModalOpen(true)}><Tag size={15}/> Add Discount</button>}
       <button type="button" onClick={() => { setDetailsExpanded(true); setPaymentBrowserOpen(true); }}><Pencil size={15}/> Edit Payment Details</button>
-    </div>
+    </RentalPaymentToolbar>
 
     <div className="rental-card-workspace">
       <div className="rental-card-left-column">
