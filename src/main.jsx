@@ -113,6 +113,7 @@ import { withRequestDeadline, withReadRetry } from './requestDeadline';
 import AdminBirthdayInput, { isEligibleAdminBirthday } from './AdminBirthdayInput';
 import { optimizeVehicleImage } from './lib/imageOptimizer';
 import { getVehiclePriceConfirmation } from './lib/vehiclePriceSafeguards';
+import { MaintenanceConflict } from './BookingActions.jsx';
 import UndoReturn from './UndoReturn.jsx';
 import RemoveUnusedRental from './RemoveUnusedRental.jsx';
 import InvoicePanel, { InvoiceFile } from './InvoicePanel.jsx';
@@ -4557,7 +4558,12 @@ function App() {
               }} />
           </React.Suspense>
         )}
-        {activeTab === 'new-booking' && <ManualBooking manualBookingForm={manualBookingForm} setManualBookingForm={setManualBookingForm} profiles={profiles} customerDirectoryState={customerDirectoryState} refreshCustomerDirectory={() => loadAdminDomain('customer-directory', { force: true })} vehicles={vehicles} rentals={rentals} pendingBookings={pendingBookings} availabilityBlocks={availabilityBlocks} under25Pricing={under25Pricing} bookingPolicy={bookingPolicy} createManualBooking={createManualBooking} submitting={manualBookingSubmitting} bookingError={manualBookingError} onReviewCustomerRentals={() => { const customer = profiles.find(p => p.id === manualBookingForm.customerId); selectAdminTab('rentals'); setRentalFilter('all'); setSearch(customer?.email || customer?.full_name || manualBookingForm.customerId); }} />}
+        {activeTab === 'new-booking' && <ManualBooking canManageHolds={canUsePermission('vehicle.manage')} onHoldChange={updated => {
+          setAvailabilityBlocks(current => current.map(b => b.id === updated.id ? updated : b).filter(b => b.active !== false));
+          setManualBookingError('');
+          notify(updated.active ? 'Maintenance rescheduled.' : 'Maintenance hold cancelled.', 'success');
+          loadAdminDomain('calendar', { force: true });
+        }} manualBookingForm={manualBookingForm} setManualBookingForm={setManualBookingForm} profiles={profiles} customerDirectoryState={customerDirectoryState} refreshCustomerDirectory={() => loadAdminDomain('customer-directory', { force: true })} vehicles={vehicles} rentals={rentals} pendingBookings={pendingBookings} availabilityBlocks={availabilityBlocks} under25Pricing={under25Pricing} bookingPolicy={bookingPolicy} createManualBooking={createManualBooking} submitting={manualBookingSubmitting} bookingError={manualBookingError} onReviewCustomerRentals={() => { const customer = profiles.find(p => p.id === manualBookingForm.customerId); selectAdminTab('rentals'); setRentalFilter('all'); setSearch(customer?.email || customer?.full_name || manualBookingForm.customerId); }} />}
         {activeTab === 'rentals' && <Rentals dismissDocumentsNotice={dismissDocumentsNotice} operationsStaff={canViewFinancialSummaryForEmail(session.user.email)} onOpenReviewedRentalArchive={openReviewedRentalArchive} manager={rentalWorkspace} closedOrder={closedOrder} setClosedOrder={setClosedOrder} rentals={rentals} allRentals={rentalManagerRentals} focusRentalId={manualBookingFocusId} focusRestoredRental={setManualBookingFocusId} clearRentalFocus={() => setManualBookingFocusId('')} search={search} setSearch={setSearch} rentalFilter={rentalFilter} setRentalFilter={setRentalFilter} updateRentalStatus={updateRentalStatus} updateRentalPaymentDeadline={canUsePermission('rental.edit') ? updateRentalPaymentDeadline : null} restoreCancelledRental={canUsePermission('rental.edit') ? restoreCancelledRental : null} completeRentalReturn={canUsePermission('rental.return') ? completeRentalReturn : null} releaseSecurityDeposit={canUsePermission('deposit.resolve') ? releaseSecurityDeposit : null} refundRentalPayment={canUsePermission('payment.refund') ? refundRentalPayment : null} adjustExternalRentalPayment={(canUsePermission('payment.refund') || canUsePermission('payment.collect')) ? adjustExternalRentalPayment : null} externalPaymentActions={externalPaymentActions} rentalRefunds={rentalRefunds} rentalPayments={rentalPayments} recordLocalDepositRelease={canUsePermission('deposit.resolve') ? recordLocalDepositRelease : null} depositAllocations={depositAllocations} recordTestPayment={canUsePermission('payment.collect') ? recordTestPayment : null} recordExtensionPayment={canUsePermission('payment.collect') ? recordExtensionPayment : null} cancelApprovedExtension={canUsePermission('rental.edit') ? cancelApprovedExtension : null} extensionRequests={extensionRequests} emergencyExceptions={emergencyExceptions} emergencyAuthorized={canUsePermission('override.emergency') && Boolean(profiles.find((profile) => profile.id === session?.user?.id)?.emergency_override_authorized)} activateRentalWithEmergencyException={canUsePermission('override.emergency') ? activateRentalWithEmergencyException : null} addEmergencyExceptionScope={canUsePermission('override.emergency') ? addEmergencyExceptionScope : null} resolveEmergencyExceptionScope={canUsePermission('override.emergency') ? resolveEmergencyExceptionScope : null} vehicles={vehicles} reports={reports} decideExtension={canUsePermission('rental.edit') ? decideExtension : null} sendManualReminder={canUsePermission('communications.send') ? sendManualReminder : null} openDocument={openDocument} markDocument={canUsePermission('rental.edit') ? markDocument : null} deleteDocument={canUsePermission('rental.edit') ? deleteDocument : null} documents={documents} documentsByRentalId={documentsByRentalId} rentalCharges={rentalCharges} serviceFees={serviceFees.filter((fee) => fee.active)} addRentalCharge={canUsePermission('charge.manage') ? addRentalCharge : null} changeAdditionalCharge={canUsePermission('charge.manage') ? changeAdditionalCharge : null} waiveRentalCharge={canUsePermission('charge.manage') ? waiveRentalCharge : null} chargeRentalSavedCard={canUsePermission('charge.manage') ? chargeRentalSavedCard : null} recordExternalRentalCharge={canUsePermission('charge.manage') ? recordExternalRentalCharge : null} recordExternalTollPayment={(canUsePermission('charge.manage') || canUsePermission('payment.collect')) ? recordExternalTollPayment : null} previewRentalAmendment={canUsePermission('rental.edit') ? previewRentalAmendment : null} applyRentalAmendment={canUsePermission('rental.edit') ? applyRentalAmendment : null} previewManualRentalDiscount={canUsePermission('rental.discount') ? previewManualRentalDiscount : null} applyManualRentalDiscount={canUsePermission('rental.discount') ? applyManualRentalDiscount : null} emailTemplates={customerEmailTemplates} smsTemplates={smsTemplates} notify={notify} sendBookingCompletionLink={canUsePermission('communications.send') ? sendBookingCompletionLink : null} uploadAdminBookingDocument={canUsePermission('rental.edit') ? uploadAdminBookingDocument : null} createAdminPaymentLink={canUsePermission('payment.collect') ? createAdminPaymentLink : null} createManualStripePaymentLink={canUsePermission('payment.collect') ? createManualStripePaymentLink : null} rentalStepCompletions={rentalStepCompletions} completeAdminRentalStep={canUsePermission('rental.edit') ? completeAdminRentalStep : null} signAdminRentalAgreement={canUsePermission('rental.edit') ? signAdminRentalAgreement : null} />}
         {activeTab === 'customers' && <CustomerDirectory client={supabase} revision={historyRevision} Panel={Panel}
           renderDetails={(data, close, saved) => <CustomerDetailsModal {...data} openDocument={openDocument}
@@ -7772,7 +7778,7 @@ function CommunicationsInbox({ rentals, messages, selectedRental, onSelectThread
   </section>;
 }
 
-function ManualBooking({ manualBookingForm, setManualBookingForm, profiles, customerDirectoryState, refreshCustomerDirectory, vehicles, rentals, pendingBookings = [], availabilityBlocks, under25Pricing, bookingPolicy = DEFAULT_BOOKING_POLICY, createManualBooking, submitting, bookingError = '', onReviewCustomerRentals }) {
+function ManualBooking({ canManageHolds, onHoldChange, manualBookingForm, setManualBookingForm, profiles, customerDirectoryState, refreshCustomerDirectory, vehicles, rentals, pendingBookings = [], availabilityBlocks, under25Pricing, bookingPolicy = DEFAULT_BOOKING_POLICY, createManualBooking, submitting, bookingError = '', onReviewCustomerRentals }) {
   const [customerSearch, setCustomerSearch] = useState('');
   const [customerDropdownOpen, setCustomerDropdownOpen] = useState(false);
   const update = (key, value) => setManualBookingForm((current) => ({ ...current, ...(['phone','existingPhone'].includes(key) ? {smsConsent:false} : {}), [key]: value }));
@@ -7840,6 +7846,7 @@ function ManualBooking({ manualBookingForm, setManualBookingForm, profiles, cust
   })).sort((a, b) => Number(b.availability.available) - Number(a.availability.available)
     || String(a.vehicle.name || '').localeCompare(String(b.vehicle.name || '')));
   const selectedVehicleAvailability = vehicleChoices.find((choice) => choice.vehicle.id === manualBookingForm.vehicleId)?.availability;
+  const hold = selectedVehicleAvailability?.maintenance;
   const baseRentalTotal = Number(selectedVehicle?.daily_rate || 0) * days;
   const dateOfBirth = manualBookingForm.customerMode === 'new' ? manualBookingForm.dateOfBirth : selectedCustomer?.date_of_birth || manualBookingForm.existingDateOfBirth;
   const age = adminCustomerAge(dateOfBirth);
@@ -7943,7 +7950,11 @@ function ManualBooking({ manualBookingForm, setManualBookingForm, profiles, cust
         <label><span>Return date</span><input type="date" min={manualBookingForm.pickupDate || undefined} value={manualBookingForm.returnDate} onChange={(event) => updateSchedule('returnDate', event.target.value)} required /></label>
         <label><span>Return time</span><select value={manualBookingForm.returnTime} onChange={(event) => updateSchedule('returnTime', event.target.value)}>{calendarTimeOptions(manualBookingForm.returnTime).map((time) => <option key={time} value={time}>{time}</option>)}</select></label>
         <p className={`booking-policy-message full-field ${bookingWindow.valid ? 'valid' : 'invalid'}`}><Clock size={17}/><span>{bookingWindow.valid ? `${formatAdminDuration(bookingWindow.actualMinutes)} rental · ${days} daily rate${days === 1 ? '' : 's'}.` : bookingWindow.error}</span></p>
-        <label className="full-field vehicle-availability-field"><span>Vehicle availability</span><select value={manualBookingForm.vehicleId} onChange={(event) => update('vehicleId', event.target.value)} disabled={submitting || !reservationWindowReady} required><option value="">{reservationWindowReady ? 'Choose an available vehicle' : 'Choose pickup and return dates first'}</option>{vehicleChoices.map(({ vehicle, availability }) => <option key={vehicle.id} value={vehicle.id} disabled={!availability.available}>{submitting && vehicle.id === manualBookingForm.vehicleId ? 'Creating booking…' : availability.available ? '✓ Available' : '✕ Unavailable'} — {vehicle.name} — {money(vehicle.daily_rate)}/day{!submitting && !availability.available ? ` — ${availability.reason}` : ''}</option>)}</select></label>
+        <label className="full-field vehicle-availability-field"><span>Vehicle availability</span><select value={manualBookingForm.vehicleId} onChange={(event) => update('vehicleId', event.target.value)} disabled={submitting || !reservationWindowReady} required><option value="">{reservationWindowReady ? 'Choose an available vehicle' : 'Choose pickup and return dates first'}</option>{vehicleChoices.map(({ vehicle, availability }) => <option key={vehicle.id} value={vehicle.id} disabled={!availability.available && !(availability.maintenance && canManageHolds)}>{submitting && vehicle.id === manualBookingForm.vehicleId ? 'Creating booking…' : availability.available ? '✓ Available' : availability.maintenance && canManageHolds ? 'Manage maintenance' : '✕ Unavailable'} — {vehicle.name} — {money(vehicle.daily_rate)}/day{!submitting && !availability.available ? ` — ${availability.reason}` : ''}</option>)}</select></label>
+        {canManageHolds && hold && !submitting && <MaintenanceConflict
+          key={JSON.stringify([hold.id, hold.start_date, hold.start_time, hold.end_date, hold.end_time, reservationWindow])}
+          client={supabase} vehicle={selectedVehicle} block={hold} times={calendarTimeOptions}
+          overlaps={candidate => availabilityBlockOverlapsReservation(candidate, reservationWindow)} onChange={onHoldChange}/>}
         <div className="booking-divider"><span>4. Next steps &amp; payment plan</span></div>
         <label className="full-field"><span>Send the customer’s guided completion link</span><select value={manualBookingForm.onboardingDelivery} onChange={(event) => update('onboardingDelivery', event.target.value)}><option value="both">Email + text guided link (recommended)</option><option value="text">Text guided link only</option><option value="email">Email guided link only</option><option value="none">Do not send yet — I will send it later</option></select></label>
         <label className="full-field"><span>How will payment be collected?</span><select value={manualBookingForm.paymentCollectionPreference} onChange={(event) => update('paymentCollectionPreference', event.target.value)}><option value="customer_link">Customer pays through the secure link (recommended)</option><option value="admin_stripe">Admin opens Stripe Checkout on this device</option><option value="external">Admin records payment received outside Stripe</option><option value="later">Decide later</option></select></label>
@@ -9086,7 +9097,7 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
     </details>}
           totals={<><span>{money(balanceDue)} outstanding</span><span>{paymentHistory.length} payment / refund records</span></>}/>
 
-        {operationsStaff && rental.status === 'completed' && <UndoReturn client={supabase} rental={rental} onComplete={onReturnUndone}/>}
+        {operationsStaff && rental.status === 'completed' && <UndoReturn depositReview={depositReviewRequired} client={supabase} rental={rental} onComplete={onReturnUndone}/>}
         {operationsStaff && ['active','rented','overdue','return_initiated'].includes(rental.status) && <DrivingIncidents client={supabase} rentalId={rental.id} />}
         {operationsStaff && <InspectionPhotos client={supabase} rentalId={rental.id} rental={rental}>
           {rentalReviewEnabled && <RentalTools mode="inspection" />}
@@ -12874,6 +12885,7 @@ function availabilityBlockOverlapsReservation(block, reservation) {
 }
 function manualBookingVehicleAvailability(vehicle, reservation, rentals = [], availabilityBlocks = [], windowReady = false) {
   const vehicleStatus = String(vehicle?.status || 'available').toLowerCase();
+  if (vehicle?.maintenance_lock_active) return { available: false, reason: 'Vehicle maintenance lock active' };
   if (BLOCKING_VEHICLE_STATUSES.includes(vehicleStatus)) {
     return { available: false, reason: prettyVehicleStatus(vehicleStatus) };
   }
@@ -12898,12 +12910,14 @@ function manualBookingVehicleAvailability(vehicle, reservation, rentals = [], av
     return { available: false, reason };
   }
 
-  const conflictingBlock = availabilityBlocks.find((block) =>
+  const conflictingBlocks = availabilityBlocks.filter((block) =>
     block.vehicle_id === vehicle.id &&
     block.active !== false &&
     String(block.block_type || 'unavailable').toLowerCase() !== 'available' &&
     availabilityBlockOverlapsReservation(block, reservation)
   );
+  const conflictingBlock = conflictingBlocks.find(block => block.block_type !== 'maintenance') || conflictingBlocks[0];
+  if (conflictingBlock?.block_type === 'maintenance') return { available: false, maintenance: conflictingBlock, reason: 'Maintenance hold' };
   if (conflictingBlock) return { available: false, reason: conflictingBlock.label || prettyStatus(conflictingBlock.block_type || 'Calendar block') };
 
   return { available: true, reason: 'Available' };
