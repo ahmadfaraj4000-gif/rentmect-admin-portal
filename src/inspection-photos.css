@@ -66,3 +66,21 @@ dialog.vehicle-review{width:min(1560px,calc(100vw - 24px));max-width:none;max-he
 .vi-map select,.vi-map textarea{min-width:0;box-sizing:border-box;padding:10px;border:1px solid #c3d3ca;border-radius:9px;font:16px system-ui;background:white;color:inherit}
 .vi-map article button{margin-left:12px}
 .vehicle-review footer a{color:#15533b;font-weight:600}
+
+.inspection-limits { display: block; margin-top: .5rem; color: #52695e; }
+.inspection-choices { display: flex; justify-content: flex-end; gap: .5rem; flex-wrap: wrap; margin: .75rem 0; }
+.inspection-photo-row small { flex: 1 1 14rem; }
+.inspection-stage .inspection-thumb {
+  position: relative; width: 112px; height: 72px; overflow: hidden;
+  padding: 0; background: #111814; color: white;
+}
+.inspection-thumb video { width: 100%; height: 100%; object-fit: cover; }
+.inspection-thumb span {
+  position: absolute; bottom: 4px; right: 4px; background: #101713df;
+  font-size: 12px; border-radius: 5px; padding: 4px 6px;
+}
+dialog.inspection-photo-dialog { width: 96vw; max-width: none; max-height: 96dvh; }
+.inspection-photo-dialog .inspection-photo-canvas { height: calc(96dvh - 9rem); grid-template: minmax(0,1fr) / minmax(0,1fr); }
+.inspection-photo-canvas video { width: 100%; height: 100%; object-fit: contain; }
+.inspection-photo-canvas a { color: white; }
+.inspection-photo-dialog footer { margin: 0; padding: .6rem; }

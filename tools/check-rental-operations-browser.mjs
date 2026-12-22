@@ -15,7 +15,7 @@ import RemoveUnusedRental from '../src/RemoveUnusedRental'; import InspectionPho
 import '../src/styles.css'; import '../src/final-overrides.css';
 const rental={id:'r1',vehicle_id:'v1',profiles:{full_name:'Fixture Renter'},vehicles:{name:'Fixture Car'},pickup_date:'2026-11-20',return_date:'2026-11-23',return_time:'2:00 PM'};
 const photos=Array.from({length:12},(_,i)=>({folder:'r1/pickup',name:'Jennifer-'+i+'.png',created_at:'2026-11-23'})); const incidents=[],marks=[];
-window.reads=[];
+window.reads=[];const clips=new Map();
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const client={rpc:async(name,args)=>{
  window.reads.push(name);
@@ -34,8 +34,8 @@ const client={rpc:async(name,args)=>{
 from:()=>{const query={select:()=>query,eq:()=>query,order:()=>query,range:(a,b)=>({abortSignal:async()=>{window.reads.push('incidents');return {data:incidents.slice(a,b+1)};}}),single:async()=>({data:{status:'sent'}})};return query;},
 storage:{from:()=>({
  list:async(folder,{offset,limit})=>{window.reads.push(['list',folder,offset,limit]);await wait(500);return {data:photos.filter(p=>p.folder===folder).slice(offset,offset+limit)};},
- upload:async(path)=>{const [r,stage,name]=path.split('/');photos.unshift({folder:r+'/'+stage,name,created_at:new Date().toISOString()});return{};},
- createSignedUrl:async(path)=>{window.reads.push(['sign',path]);return {data:{signedUrl:'/mock-image/'+path}};}
+ upload:async(path,file)=>{if(file.type.startsWith('video/'))clips.set(path,URL.createObjectURL(file));const [r,stage,name]=path.split('/');photos.unshift({folder:r+'/'+stage,name,created_at:new Date().toISOString()});return{};},
+ createSignedUrl:async(path)=>{window.reads.push(['sign',path]);return {data:{signedUrl:clips.get(path)||'/mock-image/'+path}};}
 })}};
 function Removal(){const [open,setOpen]=React.useState(false);return open?<RemoveUnusedRental client={client} rental={rental} onClose={()=>setOpen(false)} onComplete={value=>{window.removed=value;setOpen(false)}}/>:<button onClick={()=>setOpen(true)}>Delete unused rental</button>;}
 function Recovery(){const [open,setOpen]=React.useState(false);return open?<UndoReturn client={client} rental={rental} onClose={()=>setOpen(false)} onComplete={tab=>window.undo=tab}/>:<button onClick={()=>setOpen(true)}>Undo return</button>}
@@ -47,7 +47,7 @@ try {
   await new Promise((ok,fail)=>{server.stdout.on('data',d=>{if(String(d).includes('Local:'))ok();});server.once('exit',()=>fail(Error('Vite exited')));});
   browser=await chromium.launch({channel:process.env.PLAYWRIGHT_CHANNEL||'chrome'});
   for(const width of [390,1280]){
-    const page=await browser.newPage({viewport:{width,height:660}});
+    const page=await browser.newPage({hasTouch:width===390,viewport:{width,height:660}});
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     const images=[];
     await page.route('**/mock-image/**',async route=>{
@@ -85,7 +85,7 @@ try {
       measure('View photo',()=>document.querySelector('dialog img')?.naturalWidth>0);
     });
     await page.getByText('Vehicle inspection',{exact:true}).click();
-    const pickup=page.getByRole('region',{name:'Pickup photos'});
+    const pickup=page.getByRole('region',{name:'Pickup media'});
     const view=pickup.getByRole('button',{name:'View photo'});
     await view.nth(9).waitFor();
 
@@ -98,7 +98,7 @@ try {
     await page.waitForFunction(()=>document.querySelector('dialog img')?.naturalWidth>0);
     await page.waitForFunction(()=>Object.keys(window.timings).length===2);
     const timings=await page.evaluate(()=>window.timings);
-    await button('Next photo').click();
+    await button('Next media').click();
     await page.getByText('11 of 12',{exact:true}).waitFor();
     await page.waitForFunction(()=>document.querySelector('dialog img')?.naturalWidth>0);
     assert.equal(images.length,2);
@@ -128,12 +128,37 @@ try {
     await modal.screenshot({path:'/tmp/inspection-'+width+'.png'})
     await button('Return').click()
     assert.equal(await modal.locator('article').count(),0)
-    const returns=page.getByRole('region',{name:'Return photos'});
-    const picker=page.waitForEvent('filechooser');
-    await returns.getByRole('button',{name:'Add return photos'}).click();
-    await (await picker).setFiles({name:'test.png',mimeType:'image/png',buffer:Buffer.from('fixture')});
-    await returns.getByRole('button',{name:'View photo'}).waitFor();
-    assert.equal(images.length,2,'upload refresh must only read metadata');
+    const returns=page.getByRole('region',{name:'Return media'});
+    const video = await page.evaluate(async()=>{
+      const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d')
+      const recorder=new MediaRecorder(canvas.captureStream(15),{mimeType:'video/webm'})
+      const data=new Promise(resolve=>recorder.ondataavailable=e=>resolve(e.data))
+      recorder.start()
+      for(let i=0;i<10;i++){
+        ctx.fillRect(i*4,0,4,10)
+        await new Promise(resolve=>setTimeout(resolve,50))
+      }
+      recorder.stop()
+      return Array.from(new Uint8Array(await (await data).arrayBuffer()))
+    })
+    for (const stage of [returns,pickup]) {
+      if(stage===pickup)await button('Pickup').click()
+      const picker=page.waitForEvent('filechooser')
+      await stage.getByRole('button',{name:'Upload Media'}).click()
+      if(width===390){
+        await button('Record video').waitFor()
+        await button('Choose photos or videos').click()
+      }
+      await (await picker).setFiles([{name:'test.png',mimeType:'image/png',buffer:Buffer.from('fixture')},
+        {name:'walk.webm',mimeType:'video/webm',buffer:Buffer.from(video)}])
+      await stage.getByRole('button',{name:'View photo'}).first().waitFor()
+      await stage.getByRole('button',{name:'Play video'}).click()
+      await page.waitForFunction(()=>document.querySelector('.inspection-photo-canvas video')?.readyState>=2)
+      await button('Close video').click()
+      await stage.getByRole('button',{name:'Delete video'}).click()
+      await stage.getByRole('button',{name:'Cancel'}).click()
+      assert.equal(images.length,2,'upload refresh must not download photos')
+    }
     console.log(width,'metadata page',timings['Vehicle inspection'],'ms, selected image',timings['View photo'],'ms including 500 ms simulated response');
     await button('Close inspection').click()
     await page.getByText('Driving incidents',{exact:true}).click();
@@ -143,6 +168,6 @@ try {
     await page.getByText('trip-01 · 102 mph').waitFor();
     const overflow = await page.evaluate(() => [...document.querySelectorAll('*')].filter(el => el.getBoundingClientRect().right > innerWidth+1).map(el => el.tagName+'.'+el.className+' '+el.outerHTML.slice(0,100)).slice(-12));
     assert.deepEqual(overflow, []);
-    assert.deepEqual(errors,[]);await page.close();console.log('PASS',width,'scroll, recovery code, removal, preview, delivery status, pickup and return photos');
+    assert.deepEqual(errors,[]);await page.close();console.log('PASS',width,'scroll, recovery code, removal, preview, delivery status, pickup and return photos and videos');
   }
 } finally {await browser?.close();server.kill();await once(server,'exit');await rm(dir,{recursive:true,force:true});}

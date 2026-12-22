@@ -6,7 +6,8 @@ import {Diagram,parts} from './VehicleDiagram.jsx';
 import { useSectionPages } from './useSectionPages.js';
 import './inspection-photos.css';
 
-const extensions = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif' };
+import {extensions, isVideo, prepareMedia, validateMedia} from './inspectionMedia.js';
+import InspectionVideoThumbnail from './InspectionVideoThumbnail.jsx';
 
 function InspectionPhotoDialog({ client, bucketName = 'rental-inspections', folder, title, names, initialName, page, onClose }) {
   const dialog = useRef(null);
@@ -14,6 +15,7 @@ function InspectionPhotoDialog({ client, bucketName = 'rental-inspections', fold
   const [image, setImage] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const name = names[index];
+  const kind = isVideo(name) ? 'video' : 'photo';
 
   useEffect(() => {
     const element = dialog.current;
@@ -25,11 +27,11 @@ function InspectionPhotoDialog({ client, bucketName = 'rental-inspections', fold
     let active = true;
     async function load() {
       try {
-        const { data, error } = await client.storage.from(bucketName).createSignedUrl(folder ? folder + '/' + name : name, 120);
+        const { data, error } = await client.storage.from(bucketName).createSignedUrl(folder ? folder + '/' + name : name, isVideo(name) ? 1800 : 120);
         if (error) throw error;
         if (active) setImage({ name, url: data.signedUrl });
       } catch (e) {
-        if (active) setImage({ name, error: e.message || 'Photo could not be loaded.' });
+        if (active) setImage({ name, error: e.message || 'Media could not be loaded.' });
       }
     }
     load();
@@ -49,23 +51,26 @@ function InspectionPhotoDialog({ client, bucketName = 'rental-inspections', fold
   return <dialog ref={dialog} className="inspection-photo-dialog" aria-label={title}
     onCancel={event => { event.preventDefault(); onClose(); }}
     onKeyDown={event => {
-      if (names.length === 1 || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      if (event.target.tagName === "VIDEO" || names.length === 1 || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
       event.preventDefault();
       event.stopPropagation();
       move(event.key === 'ArrowRight' ? 1 : -1);
     }}>
-    <header><strong>{title}</strong><button type="button" autoFocus onClick={onClose}>Close photo</button></header>
+    <header><strong>{title}</strong><button type="button" autoFocus onClick={onClose}>Close {kind}</button></header>
     <div className="inspection-photo-canvas">
-      {image?.name !== name ? <span role="status">Loading photo…</span>
-        : image.error ? <div role="alert">{image.error} <button type="button" onClick={() => { setImage(null); setAttempt(n => n + 1); }}>Retry</button></div>
-        : <>{!image.loaded && <span className="inspection-image-status" role="status">Loading photo…</span>}<img key={name} src={image.url} alt={title + ' · ' + (index + 1) + ' of ' + names.length}
+      {image?.name !== name ? <span role="status">Loading {kind}…</span>
+        : image.error ? <div role="alert">{image.error} {image.url && <a href={image.url} target="_blank" rel="noreferrer">Open video</a>} <button type="button" onClick={() => { setImage(null); setAttempt(n => n + 1); }}>Retry</button></div>
+        : isVideo(name) ? <video key={name} controls playsInline autoPlay src={image.url}
+            aria-label={title + ' video ' + (index + 1)}
+            onError={() => setImage({ name, url: image.url, error: 'Video playback failed on this device.' })}/>
+        : <>{!image.loaded && <span className="inspection-image-status" role="status">Loading {kind}…</span>}<img key={name} src={image.url} alt={title + ' · ' + (index + 1) + ' of ' + names.length}
             onLoad={() => setImage(current => current?.name === name ? { ...current, loaded: true } : current)}
             onError={() => setImage({ name, error: 'This photo could not be displayed.' })}/></>}
     </div>
     {names.length > 1 && <footer>
-      <button type="button" aria-label="Previous photo" onClick={() => move(-1)}>←</button>
+      <button type="button" aria-label="Previous media" onClick={() => move(-1)}>←</button>
       <span aria-live="polite">{page.loading ? 'Loading…' : (index + 1) + ' of ' + names.length + (page.more ? '+' : '')}</span>
-      <button type="button" aria-label="Next photo" onClick={() => move(1)}>→</button>
+      <button type="button" aria-label="Next media" onClick={() => move(1)}>→</button>
     </footer>}
     {page.error && <p role="alert">{page.error} <button type="button" onClick={() => move(1)}>Retry</button></p>}
   </dialog>;
@@ -88,23 +93,49 @@ function PhotoStage({ client, rentalId, staffName, stage, onBusy }) {
   const [preview, setPreview] = useState('');
   const [deleteName, setDeleteName] = useState('');
   const input = useRef(null);
+  const camera = useRef(null);
+  const [choices, setChoices] = useState(false);
+  const [progress, setProgress] = useState('');
+  const [compression, setCompression] = useState('');
   const viewButton = useRef(null);
   async function upload(event) {
     const files = Array.from(event.target.files);
     event.target.value = '';
+    if (!files.length || busy) return;
+    setChoices(false);
     onBusy(true);setBusy(true);
     setError('');
+    const failures = [];
+    let completed = 0;
+    const photos = files.filter(file => !file.type.startsWith('video/'));
+    const videos = files.filter(file => file.type.startsWith('video/'));
+    function report() {
+      setProgress('Uploading · ' + completed + ' of ' + files.length + ' processed');
+    }
+    async function worker(queue) {
+      while (queue.length) {
+        const file = queue.shift();
+        const video = file.type.startsWith('video/');
+        try {
+          validateMedia(file);
+          const body = await prepareMedia(file, fraction =>
+            setCompression('Compressing video · ' + Math.round(fraction * 100) + '%'));
+          if (video) setCompression('');
+          const path = folder + '/' + staffName + '-' + crypto.randomUUID() + '.' + extensions[body.type];
+          const {error} = await bucket.upload(path, body, {contentType:body.type, upsert:false});
+          if (error) throw Error(file.name + ' · ' + error.message);
+        } catch (e) { failures.push(e.message); }
+        if (video) setCompression('');
+        completed++;
+        report();
+      }
+    }
     try {
-      for (const file of files) {
-        if (!extensions[file.type] || file.size > 20 * 1024 * 1024) throw Error(file.name + ' must be a supported image under 20 MB.');
-      }
-      for (const file of files) {
-        const path = folder + '/' + staffName + '-' + crypto.randomUUID() + '.' + extensions[file.type];
-        const { error } = await bucket.upload(path, file, { contentType: file.type, upsert: false });
-        if (error) throw Error(file.name + ': ' + error.message);
-      }
-    } catch (e) { setError(e.message); }
-    finally { onBusy(false);setBusy(false); page.refresh(); }
+      report();
+      // Upload photos alongside videos, but run only one video encoder at a time.
+      await Promise.all([worker(photos), worker(photos), worker(videos)]);
+      if (failures.length) setError(failures.join(' '));
+    } finally { setProgress(''); onBusy(false);setBusy(false); page.refresh(); }
   }
 
   async function remove(name) {
@@ -113,41 +144,54 @@ function PhotoStage({ client, rentalId, staffName, stage, onBusy }) {
     try {
       const { data, error } = await bucket.remove([folder + '/' + name]);
       if (error) throw error;
-      if (!data?.length) throw Error('Photo could not be deleted. Refresh photos to check its status.');
+      if (!data?.length) throw Error('Media could not be deleted. Refresh media to check its status.');
       setDeleteName('');
     } catch (e) { setError(e.message); }
     finally { onBusy(false);setBusy(false); page.refresh(); }
   }
 
-  const title = stage === 'pickup' ? 'Pickup photos' : 'Return photos';
+  const title = stage === 'pickup' ? 'Pickup media' : 'Return media';
   return <section className="inspection-stage" aria-label={title}>
     <div className="inspection-stage-heading">
       <h4>{title}</h4>
       <input ref={input} type="file" multiple accept={Object.keys(extensions).join(',')} hidden onChange={upload}/>
-      <button type="button" className="inspection-add" disabled={busy || !!deleteName || !staffName} onClick={() => input.current?.click()}>{busy && !deleteName ? 'Uploading…' : 'Add ' + title.toLowerCase()}</button>
+      <input ref={camera} type="file" accept="video/*" capture="environment" hidden onChange={upload}/>
+      <button type="button" className="inspection-add" disabled={busy || !!deleteName || !staffName}
+        onClick={() => matchMedia('(any-pointer: coarse)').matches ? setChoices(!choices) : input.current?.click()}>
+        {progress ? 'Uploading…' : 'Upload Media'}
+      </button>
     </div>
+    {choices && <div className="inspection-choices">
+      <button type="button" onClick={() => input.current?.click()}>Choose photos or videos</button>
+      <button type="button" onClick={() => camera.current?.click()}>Record video</button>
+      <button type="button" onClick={() => setChoices(false)}>Cancel</button>
+    </div>}
+    <small className="inspection-limits">Photos up to 20 MB · MP4, MOV or WebM up to 250 MB each (50 MB after compression)</small>
+    {progress && <p role="status">{progress}{compression && <><br/>{compression}</>}</p>}
     {photos.map(photo => <div className="inspection-photo-row" key={photo.name}>
+      {isVideo(photo.name) && <InspectionVideoThumbnail client={client} disabled={busy} path={folder+'/'+photo.name}
+        onOpen={event => { viewButton.current = event.currentTarget; setPreview(photo.name); }}/>}
       <small>Uploaded by {photo.name.split('-')[0]} · {new Date(photo.created_at).toLocaleString('en-US', { timeZone: 'America/New_York' })} ET</small>
       <div className="inspection-photo-actions">
         <button type="button" className="secondary-btn" disabled={busy} onClick={event => {
           viewButton.current = event.currentTarget;
           setPreview(photo.name);
-        }}>View photo</button>
-        <button type="button" className="inspection-delete" disabled={busy} onClick={() => setDeleteName(photo.name)}>Delete photo</button>
+        }}>{isVideo(photo.name) ? 'View video' : 'View photo'}</button>
+        <button type="button" className="inspection-delete" disabled={busy} onClick={() => setDeleteName(photo.name)}>Delete {isVideo(photo.name) ? 'video' : 'photo'}</button>
       </div>
       {deleteName === photo.name && <div className="inspection-confirm">
-        <strong>Permanently delete this {stage} photo?</strong>
+        <strong>Permanently delete this {stage} {isVideo(photo.name) ? 'video' : 'photo'}?</strong>
         <div className="inspection-photo-actions">
           <button type="button" className="secondary-btn" disabled={busy} onClick={() => setDeleteName('')}>Cancel</button>
           <button type="button" className="inspection-delete-confirm" disabled={busy} onClick={() => remove(photo.name)}>{busy ? 'Deleting…' : 'Delete permanently'}</button>
         </div>
       </div>}
     </div>)}
-    {page.loading && <small role="status">Loading photo list…</small>}
+    {page.loading && <small role="status">Loading media list…</small>}
     {page.error && <p role="alert">{page.error} <button type="button" onClick={page.next}>Retry</button></p>}
     {page.more && !page.error && <button type="button" className="secondary-btn" disabled={page.loading} onClick={page.next}>Load more {title.toLowerCase()}</button>}
     {preview && <InspectionPhotoDialog {...{ client, folder, title }} initialName={preview} names={photos.map(item => item.name)} page={page} onClose={() => { setPreview(''); requestAnimationFrame(() => viewButton.current?.focus()); }}/>}
-    {error && <p role="alert">{error} <button type="button" onClick={() => { setError(''); page.refresh(); }}>Refresh photos</button></p>}
+    {error && <p role="alert">{error} <button type="button" onClick={() => { setError(''); page.refresh(); }}>Refresh media</button></p>}
   </section>;
 }
 
