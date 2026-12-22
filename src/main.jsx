@@ -8663,6 +8663,8 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
   const [deadlineModalOpen, setDeadlineModalOpen] = useState(false);
   const [restoreModalOpen, setRestoreModalOpen] = useState(false);
   const [extensionInsuranceRequestId, setExtensionInsuranceRequestId] = useState('');
+  const canUndoReturn = operationsStaff && rental.status === 'completed';
+  const [undoReturnOpen, setUndoReturnOpen] = useState(false);
   const [removeUnusedOpen, setRemoveUnusedOpen] = useState(false);
   const canReviewUnused = operationsStaff && ['pending', 'documents_needed', 'document_review', 'approved', 'ready_for_pickup', 'cancelled'].includes(rental.status);
   const runCardAction = (action, run) => summaryOnly ? onRequestAction?.(action) : run();
@@ -8673,7 +8675,7 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
       if (step === 'payment') openPaymentStep(); else setAdminStepScope(step);
       return;
     }
-    const actions = { documents: () => setAdminStepScope('agreement'), removeUnused: () => setRemoveUnusedOpen(true), warnings: () => setNeedsActionModalOpen(true), pickup: () => setPickupModal({}),
+    const actions = { undoReturn: () => setUndoReturnOpen(true), documents: () => setAdminStepScope('agreement'), removeUnused: () => setRemoveUnusedOpen(true), warnings: () => setNeedsActionModalOpen(true), pickup: () => setPickupModal({}),
       return: () => openReturnPanel(), receive: () => openReceivePayment(),
       edit: () => setEditRentalOpen(true), swap: () => setSwapOpen(true), extend: () => setExtensionOpen(true),
       contact: () => setContactModal({ charge: null, initialTemplateKey: rental.agreement_signed ? '' : 'manual_agreement_signature_required' }),
@@ -8998,6 +9000,10 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
             <summary aria-label="Quick Actions"><span>Quick Actions</span><ChevronDown size={14}/></summary>
             <div>
               <span className="rental-overflow-menu-label">Reservation actions</span>
+              {canUndoReturn && <button type="button" className="restore-rental-action" aria-haspopup="dialog" onClick={event => {
+                event.currentTarget.closest('details').open = false;
+                runCardAction('undoReturn', () => setUndoReturnOpen(true));
+              }}><History size={14}/> Restore rental</button>}
               {canRestoreCancelledRental && <button type="button" className="restore-rental-action" onClick={() => runCardAction('restore', () => setRestoreModalOpen(true))}><History size={14}/> Restore rental</button>}
               {canAdjustPaymentDeadline && <button type="button" onClick={() => runCardAction('deadline', () => setDeadlineModalOpen(true))}><CalendarClock size={14}/> Change payment deadline</button>}
               {canCreateEmergencyException && <button type="button" className="emergency-exception-action" onClick={() => runCardAction('emergency', () => setEmergencyModalOpen(true))}><AlertTriangle size={14}/> Global emergency override</button>}
@@ -9006,7 +9012,7 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
                 event.currentTarget.closest('details').open = false;
                 runCardAction('removeUnused', () => setRemoveUnusedOpen(true));
               }}><Trash2 size={14}/> Delete unused rental</button>}
-              {!canReviewUnused && !canRestoreCancelledRental && !canAdjustPaymentDeadline && !canCreateEmergencyException && !canCancel && <span>No additional actions</span>}
+              {!canUndoReturn && !canReviewUnused && !canRestoreCancelledRental && !canAdjustPaymentDeadline && !canCreateEmergencyException && !canCancel && <span>No additional actions</span>}
             </div>
           </details>
         </div>
@@ -9014,6 +9020,8 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
       </div>
     </header>
 
+    {!summaryOnly && canUndoReturn && undoReturnOpen && <UndoReturn depositReview={depositReviewRequired}
+      client={supabase} rental={rental} onClose={() => setUndoReturnOpen(false)} onComplete={onReturnUndone}/>}
     {!summaryOnly && canReviewUnused && removeUnusedOpen && <RemoveUnusedRental client={supabase} rental={rental} onComplete={onRentalRemoved} onClose={() => setRemoveUnusedOpen(false)}/>}
     {!summaryOnly && <CustomerTicketFlags userId={rental.user_id}/>}
     <div className="rental-card-workflow">
@@ -9097,7 +9105,6 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
     </details>}
           totals={<><span>{money(balanceDue)} outstanding</span><span>{paymentHistory.length} payment / refund records</span></>}/>
 
-        {operationsStaff && rental.status === 'completed' && <UndoReturn depositReview={depositReviewRequired} client={supabase} rental={rental} onComplete={onReturnUndone}/>}
         {operationsStaff && ['active','rented','overdue','return_initiated'].includes(rental.status) && <DrivingIncidents client={supabase} rentalId={rental.id} />}
         {operationsStaff && <InspectionPhotos client={supabase} rentalId={rental.id} rental={rental}>
           {rentalReviewEnabled && <RentalTools mode="inspection" />}

@@ -38,7 +38,8 @@ storage:{from:()=>({
  createSignedUrl:async(path)=>{window.reads.push(['sign',path]);return {data:{signedUrl:'/mock-image/'+path}};}
 })}};
 function Removal(){const [open,setOpen]=React.useState(false);return open?<RemoveUnusedRental client={client} rental={rental} onClose={()=>setOpen(false)} onComplete={value=>{window.removed=value;setOpen(false)}}/>:<button onClick={()=>setOpen(true)}>Delete unused rental</button>;}
-createRoot(document.querySelector('#root')).render(<main><h1>Fixture rental</h1><div style={{height:'80vh'}}/><UndoReturn client={client} rental={rental} onComplete={tab=>window.undo=tab}/>
+function Recovery(){const [open,setOpen]=React.useState(false);return open?<UndoReturn client={client} rental={rental} onClose={()=>setOpen(false)} onComplete={tab=>window.undo=tab}/>:<button onClick={()=>setOpen(true)}>Undo return</button>}
+createRoot(document.querySelector('#root')).render(<main><h1>Fixture rental</h1><div style={{height:'80vh'}}/><Recovery/>
 <Removal/><InspectionPhotos rental={rental} client={client} rentalId="r1"/><DrivingIncidents client={client} rentalId="r1"/></main>);`);
 const server = spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port',String(port),'--strictPort'],{stdio:['ignore','pipe','pipe']});
 let browser;

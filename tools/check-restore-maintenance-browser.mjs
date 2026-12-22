@@ -30,7 +30,8 @@ function App(){
  const update=(k,v)=>set({[k]:v}),onHoldChange=b=>change([b]);
  const choice=manualBookingVehicleAvailability(vehicle,{},[],blocks,true);
  const vehicleChoices=[{vehicle,availability:choice}],hold=manualBookingForm.vehicleId&&choice.maintenance;
- return <><UndoReturn client={supabase} depositReview rental={{id:'r',vehicles:vehicle,customer_name_snapshot:'Alexandra Sample-Renter',return_date:'2030-01-24',return_time:'8:30 PM',inspection_completed_at:'stamp'}} onComplete={tab=>window.restored=tab}/>
+ const [restore,setRestore]=useState(false);
+ return <>{restore?<UndoReturn onClose={()=>setRestore(false)} client={supabase} depositReview rental={{id:'r',vehicles:vehicle,customer_name_snapshot:'Alexandra Sample-Renter',return_date:'2030-01-24',return_time:'8:30 PM',inspection_completed_at:'stamp'}} onComplete={tab=>window.restored=tab}/>:<button onClick={()=>setRestore(true)}>Restore rental</button>}
  <form onSubmit={e=>{e.preventDefault();window.submitted=true}}><input aria-label="Customer"/>${controls}
  <button disabled={!choice.available}>Create booking</button></form></>;
 }
