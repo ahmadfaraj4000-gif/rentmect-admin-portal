@@ -15,10 +15,12 @@ await writeFile(folder+'/index.html','<meta name="viewport" content="width=devic
 await writeFile(folder+'/test.jsx',`import React,{useState} from 'react';import{createRoot}from'react-dom/client';import{Rentals}from'../src/.workflow-browser.jsx';
 import{DraftOwnerContext}from'../src/useTaskDraft.js';
 const rows=Array.from({length:25},(_,i)=>({id:'rental-'+i,user_id:'customer-'+i,vehicle_id:'car-'+i,vehicle_name:'Audi Q5 #'+(225+i),customer_name:'Test Customer '+i,status:'documents_needed',payment_status:'pending',deposit_status:'pending',rental_total:173.8,base_rental_total:66,security_deposit:600,pickup_date:'2026-11-13',pickup_time:'8:00 PM',return_date:'2026-11-15',return_time:'8:00 PM',card:{additional_drivers:[{name:"Additional Example",status:"pending"}],rental:{agreement_signed:true,agreement_signed_at:'2026-11-13T12:00:00Z',agreement_snapshot:'AUTO-FILLED RENTAL DETAILS\\nTyped Signature: Fixture\\n---------------------\\nRENTAL ADDENDUM\\nDaily Rate: $______\\nUnlimited Mileage: [ ] YES [ ] NO\\nOdometer Out: __________',profiles:{phone_verified:true,identity_verification_status:'pending'}},documents:[{id:'license-'+i,user_id:'customer-'+i,rental_id:'rental-'+i,document_type:'license',status:'approved',created_at:'2026-11-13'}],completion_scopes:[]}}));
+const filter=location.hash.slice(1)||'all';
+if(filter!=='all')Object.assign(rows[0],{status:'completed',inspection_completed_at:'2026-11-15T23:00:00Z',ending_mileage:1200,deposit_status:filter==='deposit_review'?'held':'released',deposit_held_amount:filter==='deposit_review'?300:0});
 window.detailReads=[];
 function App(){const[id,setId]=useState('');const full=rows.filter(r=>r.id===id).map(r=>({...r,...r.card.rental,profiles:{...r.card.rental.profiles,full_name:r.customer_name},vehicles:{name:r.vehicle_name}}));
 const manager={rows,selectedId:id,detailReady:!!id,counts:{},total:25,open:id=>{if(id)window.detailReads.push(id);setId(id)}};
-return <DraftOwnerContext.Provider value="synthetic-staff"><main className="admin-main" style={{padding:8,width:'100%',boxSizing:'border-box'}}><Rentals addRentalCharge={async(id,charge)=>{window.added={id,charge};return true}} dismissDocumentsNotice={()=>{}} emailTemplates={[{id:"invoice",template_key:"manual_contact_invoice"}]} operationsStaff manager={manager} rentals={full} rentalFilter="all" search="" setSearch={()=>{}} setRentalFilter={()=>{}} documentsByRentalId={Object.fromEntries(rows.map(r=>[r.id,r.card.documents]))} documents={rows.flatMap(r=>r.card.documents)} vehicles={[]} reports={[]} extensionRequests={[]} notify={()=>{}}/></main></DraftOwnerContext.Provider>};createRoot(document.getElementById('root')).render(<App/>);`);
+return <DraftOwnerContext.Provider value="synthetic-staff"><main className="admin-main" style={{padding:8,width:'100%',boxSizing:'border-box'}}><Rentals addRentalCharge={async(id,charge)=>{window.added={id,charge};return true}} dismissDocumentsNotice={()=>{}} emailTemplates={[{id:"invoice",template_key:"manual_contact_invoice"}]} operationsStaff manager={manager} rentals={full} rentalFilter={filter} search="" setSearch={()=>{}} setRentalFilter={()=>{}} documentsByRentalId={Object.fromEntries(rows.map(r=>[r.id,r.card.documents]))} documents={rows.flatMap(r=>r.card.documents)} vehicles={[]} reports={[]} extensionRequests={[]} notify={()=>{}}/></main></DraftOwnerContext.Provider>};createRoot(document.getElementById('root')).render(<App/>);`);
 const server=spawn(process.execPath,[root+'/node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','5204','--strictPort'],{env:{...process.env,VITE_SUPABASE_URL:'http://127.0.0.1:5204/fixture',VITE_SUPABASE_ANON_KEY:'synthetic-anon',VITE_FLEXIBLE_PAYMENTS:'true'},stdio:'ignore'});
 let browser;
 try{
@@ -202,6 +204,24 @@ try{
  assert.equal(await destroy.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(168, 43, 49)');
  await removal.getByRole('button',{name:'Cancel',exact:true}).click();
  assert.deepEqual(reads.filter(r=>r.url.endsWith('/rpc/delete_unused_rental')).map(r=>JSON.parse(r.body)),[{p_rental_id:'rental-0',p_confirm:null}]);
+ for(const filter of ['deposit_review','archive']){
+   await page.evaluate(value=>location.hash=value,filter);
+   await page.reload();
+   const quick=first.getByText('Quick Actions',{exact:true});
+   const menu=first.locator('.rental-overflow-menu');
+   const dialog=page.getByRole('dialog',{name:'Are you sure you want to restore?'});
+   for(const expanded of [false,true]){
+     if(expanded)await first.getByRole('button',{name:'Show rental details',exact:true}).click();
+     await quick.click();
+     assert.equal(await menu.getByText('No additional actions').count(),0);
+     await menu.getByRole('button',{name:'Restore rental',exact:true}).click();
+     await dialog.waitFor({timeout:5000});
+     assert.equal(await dialog.getByLabel('Recovery code').count(),filter==='archive'?1:0);
+     await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+     assert.equal(await first.getByRole('button',{name:'Restore rental',exact:true}).count(),0);
+   }
+ }
+ assert.equal(reads.some(r=>r.url.endsWith('/rpc/undo_rental_return')),false);
  assert.deepEqual(errors,[]);console.log('PASS '+width+': 25 original headers and nine-step rails, no collapsed requests, one selected detail, Agreement action');await page.close();
  }
 }finally{await browser?.close();server.kill();await rm(folder,{recursive:true,force:true});await rm(module,{force:true});}
