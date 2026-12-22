@@ -19,8 +19,8 @@ export default function InspectionDocument({rental,client,tools,previewHost}){
  return <section className="rental-service inspection-document" role="tabpanel" id="panel-inspection" aria-labelledby="tab-inspection">
   <strong>Vehicle Inspection Report</strong>
   {!result?<p role="status">{progress}</p>:result.error?<p role="alert">{result.error}</p>:<>
-   {result.summary.map(({title,photos,marks})=><article key={title}>
-    <strong>{title}</strong><p>{photos} {photos===1?'photo':'photos'} · {marks} damage {marks===1?'mark':'marks'}</p>
+   {result.summary.map(({title,photos,videos,marks})=><article key={title}>
+    <strong>{title}</strong><p>{photos} {photos===1?'photo':'photos'} · {videos} {videos===1?'video':'videos'} · {marks} damage {marks===1?'mark':'marks'}</p>
    </article>)}
    <DocumentPreview file={result.file} tools={tools} live host={previewHost} rentalId={rental.id} filename={'Vehicle Inspection Report - '+ref(rental)+'.pdf'}/>
   </>}

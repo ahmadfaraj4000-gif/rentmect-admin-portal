@@ -38,7 +38,7 @@ try{
    if(args.choice){purchase=args;data.name=args.choice+' toll package'}
  }
  if(request.url().endsWith('/rpc/read_pickup_report'))data={assignment:'fixture',report:{photos:{Front:'rental-0/fixture/front.png'},marks:[],signature:{name:'Test Customer',at:'2026-11-14T12:00:00Z'},clear:true,mileage:1234,fuel:'Full'}}
- if(request.url().includes('/object/list/rental-inspections'))data=[{name:'Staff-sample.png',created_at:'2026-11-14T12:00:00Z'}]
+ if(request.url().includes('/object/list/rental-inspections'))data=[{name:'Staff-sample.mov',created_at:'2026-11-14T12:00:00Z'},{name:'Staff-sample.png',created_at:'2026-11-14T12:00:00Z'}]
  if(request.url().includes('/object/')&&request.url().includes('.png'))return route.fulfill({status:200,contentType:'image/png',body:await readFile(root+'/src/assets/logo.png')})
  if(request.url().endsWith('/rpc/staff_vehicle_inspection'))data=[{id:'m1',stage:'pickup',x:68,y:30,side:'Interior',area:'Rear bench',staff:'Fixture',severity:'Minor',note:'Sample mark'}]
  if(request.url().endsWith('/rpc/agreement_fields')){
@@ -172,7 +172,7 @@ try{
  await page.getByRole('dialog').screenshot({path:'/tmp/aff-layout-'+width+'.png'})
  await page.locator('.document-proof').screenshot({path:'/tmp/affidavit-'+width+'.png'})
  await inspection.click()
- await page.getByText('1 photo · 1 damage mark',{exact:true}).waitFor({timeout:15000})
+ await page.getByText('1 photo · 1 video · 1 damage mark',{exact:true}).waitFor({timeout:15000})
  await proof.waitFor({state:'visible'})
  await page.getByText('1 of 6',{exact:true}).waitFor()
  await page.getByRole('dialog').screenshot({path:'/tmp/report-layout-'+width+'.png'})

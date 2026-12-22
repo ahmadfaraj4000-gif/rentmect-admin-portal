@@ -15,6 +15,7 @@
     "exceljs": "4.4.0",
     "libheif-js": "1.23.7",
     "lucide-react": "latest",
+    "mediabunny": "1.66.8",
     "papaparse": "5.5.3",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",

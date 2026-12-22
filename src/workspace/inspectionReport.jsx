@@ -1,3 +1,4 @@
+import {isVideo} from '../inspectionMedia.js'
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import {flushSync} from 'react-dom'
@@ -111,11 +112,15 @@ export async function inspectionReport(client,rental,signal=new AbortController(
   ...(customer?[{title:'Before  /  Customer pickup report',marks:customer.marks,photos:customerPhotos,mileage:customer.mileage,customer}]:[]),
   {title:'After  /  Return inspection',marks:staff('return'),photos:after,mileage:rental.ending_mileage}
  ]
+ for(const section of sections){
+  section.videos=section.photos.filter(item=>isVideo(item.path))
+  section.photos=section.photos.filter(item=>!isVideo(item.path))
+ }
  const reference=ref(rental),count=sections.reduce((n,s)=>n+s.photos.length,0)
  const renter=rental.customer_name_snapshot||rental.agreement_signature_name||rental.profiles?.full_name||'Renter not recorded'
  const vehicleLabel=[car.name||rental.vehicle_name_snapshot,car.plate_number,car.vin].filter(Boolean).join('   /   ')
  const term=[rental.pickup_date,rental.pickup_time,'to',rental.return_date,rental.return_time,'ET'].filter(Boolean).join(' ')
- const summary=sections.map(s=>({title:s.title,photos:s.photos.length,marks:s.marks.length}))
+ const summary=sections.map(s=>({title:s.title,photos:s.photos.length,videos:s.videos.length,marks:s.marks.length}))
  const content=[]
  const generated=date(Date.now())
  let loaded=0
@@ -146,6 +151,10 @@ export async function inspectionReport(client,rental,signal=new AbortController(
     else content.push({...note,stack:[{text:title+'  /  '+side,color:muted,fontSize:8},...note.stack]})
     firstNote=false
    })
+  }
+  if(section.videos.length){
+   content.push({text:'Videos available in Vehicle inspection',bold:true,margin:[0,10,0,4]})
+   for(const video of section.videos)content.push({text:video.label,color:muted})
   }
   for(let batch=0;batch<photos.length;batch+=4){
    const page=photos.slice(batch,batch+4)
