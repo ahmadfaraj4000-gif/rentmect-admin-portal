@@ -10738,3 +10738,32 @@ input[type="radio"] {
 .extension-review small { color:#526258; font-size:13px; }
 .extension-review .extension-cancel { justify-self:center; border:0; background:transparent; color:#a03028; padding:10px; font-weight:600; }
 .extension-review header button { font-size:21px; }
+.extension-review.admin-modal[role="dialog"] {
+  align-self:center !important;
+  min-height:0 !important;
+  max-height:calc(100dvh - 24px) !important;
+  width:min(520px, calc(100vw - 24px)) !important;
+  border-radius:14px !important;
+}
+.extension-review .rental-amendment-actions button, .extension-review .extension-payment-actions button {
+  min-height:44px !important;
+  border-radius:8px !important;
+  font-size:14px !important;
+  font-weight:700 !important;
+}
+.extension-review .rental-amendment-actions button:first-child {
+  background:white;
+  border:1px solid #ddbbb8;
+  color:#9d271f;
+}
+.extension-review .rental-amendment-actions button.primary-btn:disabled {
+  opacity:1 !important;
+  background:#e6ebe8 !important;
+  color:#546259 !important;
+  box-shadow:none !important;
+}
+.extension-review fieldset button.approve-packet {
+  background:#12603c;
+  color:white;
+  border-color:#12603c;
+}

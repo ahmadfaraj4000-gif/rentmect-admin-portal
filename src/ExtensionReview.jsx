@@ -20,7 +20,7 @@ export default function ExtensionReview({ request, rental, packet, vehicles, onC
   return <div className="admin-modal-backdrop rental-amendment-backdrop">
     <section ref={ref} className="admin-modal rental-amendment-modal extension-review" role="dialog" aria-modal="true" aria-label="Extension request">
       <header className="admin-modal-header">
-        <div><strong>{approved ? 'Extension payment' : 'Review extension'}</strong>
+        <div><strong>{approved ? "Extension approved" : "Review extension"}</strong>
           <span>{rental.vehicles?.name} · {rental.profiles?.full_name}</span></div>
         <button type="button" disabled={busy} onClick={onClose} aria-label="Close">×</button>
       </header>
@@ -33,8 +33,8 @@ export default function ExtensionReview({ request, rental, packet, vehicles, onC
         {(!approved || !insured) && <fieldset disabled={busy} className="rental-amendment-grid">
           <legend>Extension insurance · {insured ? 'Approved' : packet ? 'Review required' : 'Missing'}</legend>
           {packet?.documents.map(doc => <button type="button" key={doc.id} onClick={() => run(() => onOpen(doc))}>Open {coverageLabel(doc.insurance_coverage_type)}</button>)}
-          {!packet && onUpload && <button type="button" onClick={onUpload}>{packet ? 'Replace insurance' : 'Add insurance'}</button>}
-          {packet && !insured && <button type="button" onClick={() => run(() => onReview(packet.representative.id, 'approved'))}>Approve insurance packet</button>}
+          {!packet && onUpload && <button type="button" onClick={onUpload}>Add insurance</button>}
+          {packet && !insured && <button type="button" className="approve-packet" onClick={() => run(() => onReview(packet.representative.id, 'approved'))}>Approve insurance packet</button>}
         </fieldset>}
         {!insured && <p role="alert">Review and approve the complete insurance packet before proceeding.</p>}
         {approved ? <>
