@@ -153,7 +153,13 @@ try{
   const review=page.getByRole('dialog',{name:'Extension request'});
   await review.getByText('$37.09 due').waitFor();
   await review.screenshot({path:'/tmp/rentme-card-screenshots/review-'+viewport.width+'.png'});
-  await review.getByRole('button',{name:'Close'}).click();
+  await review.getByRole('button',{name:'Take Payment',exact:true}).click();
+  await page.getByRole('button',{name:'Pay extension with Stripe'}).waitFor();
+  await page.getByRole('tab',{name:'External payments'}).click();
+  await page.getByRole('button',{name:'Record external payment'}).waitFor();
+  assert.equal(await page.getByLabel('Stripe payment amount').count(),0);
+  assert.equal(await page.evaluate(()=>window.stripeCalls.length),0);
+  await page.getByRole('button',{name:'Close payment dialog'}).click();
   await page.getByRole('button',{name:'Show rental details',exact:true}).click();
   await page.getByRole('tab',{name:'Activity',exact:true}).click();
   const ext=page.locator('.extension-action-row.approved_pending_payment');

@@ -9,7 +9,7 @@ import {trackTaskDialog} from './lib/taskDraft.js';
 import {buildExternalPayment,eligiblePaymentCharges,paymentCents} from './lib/externalPayment.js';
 const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n);
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-export function ReceivePayment({ extensionPayment, client,rental,charges,rentalDue,onRecord,onClose,canCollectRent=true,canManageCharges=true,stripeTargets=[],onStripeCreate,onStripeEmail,onStripeOpen,onStripeSavedCard,protectedDeposit=0,initialTab='external'}) {
+export function ReceivePayment({ extensionPayment, extensionOnly = false, client,rental,charges,rentalDue,onRecord,onClose,canCollectRent=true,canManageCharges=true,stripeTargets=[],onStripeCreate,onStripeEmail,onStripeOpen,onStripeSavedCard,protectedDeposit=0,initialTab='external'}) {
  const [cardRecovery,setCardRecovery]=useState(null);
   const [cardSubmitted,setCardSubmitted]=useState(false);
   const [tab,setTab]=useState(initialTab);
@@ -59,7 +59,7 @@ export function ReceivePayment({ extensionPayment, client,rental,charges,rentalD
   }catch(e){if(active)setError(e.message);}finally{if(active)setLoading(false);}
  })();return()=>{active=false;};},[rental.id]);
  const change=(key,value)=>{setError('');setForm(f=>({...f,[key==='selected'?'selectedJson':key]:key==='selected'?JSON.stringify(value):value,confirmed:false}));};
- async function submit(e){e.preventDefault();if(tab!=='external'||saving||loading||!recoveryReady||!form.confirmed)return;setSaving(true);setError('');
+ async function submit(e){e.preventDefault();if(extensionOnly||tab!=='external'||saving||loading||!recoveryReady||!form.confirmed)return;setSaving(true);setError('');
   try{const request=pending||buildExternalPayment(charges,selected,due,form);const id=form.receiptId||crypto.randomUUID();
    setForm(f=>({...f,receiptId:id,requestJson:JSON.stringify(request)}));
    const result=await onRecord(rental.id,id,request,false);setDone(result);clearDraft();
@@ -80,8 +80,10 @@ export function ReceivePayment({ extensionPayment, client,rental,charges,rentalD
   <div className="rp-payment-tabs" role="tablist" aria-label="Payment method">
    {['external','stripe'].map(t=><button key={t} type="button" role="tab" aria-selected={tab===t} disabled={saving || (cardSubmitted && t==='external')} onClick={()=>setTab(t)}>{t==='external'?'External payments':'Stripe payments'}</button>)}
   </div>
-  <div role="tabpanel" aria-label="Stripe payments" hidden={tab!=='stripe'}>
-    {extensionPayment && <fieldset disabled={saving || loading || cardSubmitted || !!pending || !recoveryReady} className="rp-extension">{extensionPayment}</fieldset>}
+      {extensionPayment && <fieldset disabled={saving || loading || cardSubmitted || !!pending || !recoveryReady} className="rp-extension">{extensionPayment(tab)}</fieldset>}
+    {extensionOnly && !extensionPayment && <p role="status">The extension changed. Close this window and refresh the rental.</p>}
+    {!extensionOnly && <><div role="tabpanel" aria-label="Stripe payments" hidden={tab!=='stripe'}>
+
    <StripeReceiveActions visible={tab==='stripe'} onCardSubmitted={setCardSubmitted} onClose={onClose} client={client} rental={rental} canCollectRent={canCollectRent}
     recover={cardRecovery} onBusyChange={setSaving} onResolve={id=>onRecord(rental.id,id,null,'admin_card_resolve')}
     onResolved={posted=>{setCardRecovery(null);setRecoveryReady(!posted);setCardSubmitted(posted);}} targets={stripeTargets} onCreate={onStripeCreate} onEmail={onStripeEmail} onOpen={onStripeOpen} onSavedCard={onStripeSavedCard} protectedDeposit={protectedDeposit} disabled={saving||loading||!!pending||!recoveryReady}/>
@@ -115,7 +117,7 @@ export function ReceivePayment({ extensionPayment, client,rental,charges,rentalD
   {!pending&&!appliesToRental&&unallocated>0&&<p className="rp-notice">{money(unallocated/100)} is unassigned. Select “Apply to rental” or change the amount to match the selected charges.</p>}
   <label className="rp-confirmation"><input type="checkbox" checked={form.confirmed} disabled={saving||!recoveryReady} onChange={e=>setForm(f=>({...f,confirmed:e.target.checked}))}/><span>I confirm this payment was received and cleared.</span></label>
   </>}{error&&<p role="alert" className="rp-error">{error}</p>}
-  </div></div>
-  <footer className="rp-footer" hidden={tab!=='external'}>{done?<button type="button" className="rp-primary" onClick={onClose}>Done</button>:<><button type="button" className="rp-secondary" disabled={saving||loading} onClick={pending?cancel:onClose}>{pending?'Cancel recording':'Cancel'}</button><button type="submit" className="rp-primary" disabled={saving||loading||!recoveryReady||!form.confirmed||(!pending&&!amountValid)}>{saving?'Recording…':pending?'Resume recording':`Record ${money(Number.isFinite(amountNumber)?amountNumber:0)} payment`}</button></>}</footer>
+  </div></>}</div>
+  <footer className="rp-footer" hidden={extensionOnly || tab!=='external'}>{done?<button type="button" className="rp-primary" onClick={onClose}>Done</button>:<><button type="button" className="rp-secondary" disabled={saving||loading} onClick={pending?cancel:onClose}>{pending?'Cancel recording':'Cancel'}</button><button type="submit" className="rp-primary" disabled={saving||loading||!recoveryReady||!form.confirmed||(!pending&&!amountValid)}>{saving?'Recording…':pending?'Resume recording':`Record ${money(Number.isFinite(amountNumber)?amountNumber:0)} payment`}</button></>}</footer>
  </form></div>,document.body);
 }

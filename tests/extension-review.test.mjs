@@ -19,7 +19,7 @@ test('review loads requested dates and rate and requires insurance before approv
   for(const status of [null,'pending_review','approved']) {
     const html=render('pending',status);
     assert.match(html,/2030-05-02 10:30 AM/);
-    assert.match(html,/value="49"/);
+    if(status) assert.match(html,/Open coverage/);
     assert.match(html,/>Deny</);
     assert.equal(/disabled="">Approve extension</.test(html),status!=='approved');
     assert.doesNotMatch(html,/Send payment link/);
@@ -27,7 +27,7 @@ test('review loads requested dates and rate and requires insurance before approv
 });
 test('approved request offers collection or a link without another approval',()=>{
   const html=render('approved_pending_payment','approved');
-  for(const text of ['Send payment link','Take payment with Stripe','Record external payment','$52 due']) assert.ok(html.includes(text));
-  assert.doesNotMatch(html,/Approve extension/);
+  for(const text of ['Send payment link','Take Payment','Cancel approved extension','$52 due']) assert.ok(html.includes(text));
+  assert.doesNotMatch(html,/Approve extension|Record external payment|Take payment with Stripe|Replace insurance/);
   assert.match(render('approved_pending_payment','approved','2001-01-01'),/disabled="">Send payment link/);
 });

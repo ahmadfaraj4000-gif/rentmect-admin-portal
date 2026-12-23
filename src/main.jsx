@@ -2388,6 +2388,7 @@ function App() {
     setExtensionRequests(current => current.map(item => item.id === id ? { ...item, status: 'activated', payment_status: 'paid' } : item));
     notify('Extension payment recorded and the rental return window is updated.', 'success');
     loadAllData({ silent: true });
+    return true;
   }
 
   async function cancelApprovedExtension(id) {
@@ -8598,6 +8599,7 @@ function RentalActivityTimeline({ events = [] }) {
 }
 
 function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff, onReturnUndone, onRentalRemoved, summaryOnly = false, summary = {}, onRequestDetails, onRequestAction, initialAction, initiallyExpanded = false, onCloseDetails, onOpenReviewedRentalArchive, onInteract, refreshing = false, reviewedDepositApplied, rental, showNeedsActionSummary = false, rentalPayments = [], updateRentalStatus, updateRentalPaymentDeadline, restoreCancelledRental, completeRentalReturn, releaseSecurityDeposit, refundRentalPayment, adjustExternalRentalPayment, externalPaymentActions = [], rentalRefunds = [], recordLocalDepositRelease, depositAllocations = [], recordTestPayment, recordExtensionPayment, cancelApprovedExtension, extensionRequests = [], emergencyExceptions = [], emergencyAuthorized, activateRentalWithEmergencyException, addEmergencyExceptionScope, resolveEmergencyExceptionScope, vehicles = [], reports = [], decideExtension, sendManualReminder, detailed, rentalDocuments = [], allDocuments = [], openDocument, markDocument, deleteDocument, rentalCharges = [], serviceFees = [], addRentalCharge, changeAdditionalCharge, waiveRentalCharge, chargeRentalSavedCard, recordExternalRentalCharge, recordExternalTollPayment, previewRentalAmendment, applyRentalAmendment, previewManualRentalDiscount, applyManualRentalDiscount, emailTemplates = [], smsTemplates = [], notify, sendBookingCompletionLink, uploadAdminBookingDocument, createAdminPaymentLink, createManualStripePaymentLink, stepCompletions = [], completeAdminRentalStep, signAdminRentalAgreement }) {
+  const [paymentExtensionId, setPaymentExtensionId] = useState(null);
   const [receivePaymentOpen, setReceivePaymentOpen] = useState(false);
   const [receivePaymentTab,setReceivePaymentTab]=useState('external');
   const flexiblePaymentsEnabled = import.meta.env.VITE_FLEXIBLE_PAYMENTS === 'true';
@@ -8607,7 +8609,7 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
   const [flexibleReadError, setFlexibleReadError] = useState('');
   const pendingPayment = flexibleState?.receipts?.find(receipt => receipt.status === 'pending');
   const hasPendingPayment = Boolean(pendingPayment || (!flexibleState && rental.pending_external_payment_id));
-  function openReceivePayment(ids = [], tab = pendingPayment?.funding_kind === 'stripe' ? 'stripe' : 'external') { setReceivePaymentTab(tab); setReceiveChargeIds(ids); setReceivePaymentOpen(true); }
+  function openReceivePayment(ids = [], tab = pendingPayment?.funding_kind === 'stripe' ? 'stripe' : 'external', extensionId = null) { setPaymentExtensionId(extensionId); setReceivePaymentTab(tab); setReceiveChargeIds(ids); setReceivePaymentOpen(true); }
   function openPaymentStep() {
     setDetailsExpanded(true);
     window.requestAnimationFrame(() => document.getElementById(`take-payment-${rental.id}`)?.focus());
@@ -8929,9 +8931,11 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
       throw error;
     }
   }
-  const extensionPayment = extensionAttention?.status === 'approved_pending_payment' && createManualStripePaymentLink
-    ? <ExtensionStripePayment request={extensionAttention} onOpen={() => openExtensionStripe(extensionAttention)}
-        onSend={() => { setReceivePaymentOpen(false); setContactModal({ extension: extensionAttention }); }}
+  const extensionOnly = Boolean(paymentExtensionId && !hasPendingPayment);
+  const extensionPayment = extensionAttention?.status === 'approved_pending_payment' && (!paymentExtensionId || paymentExtensionId === extensionAttention.id)
+    ? tab => <ExtensionCollection key={extensionAttention.id} request={extensionAttention} tab={tab} focused={extensionOnly}
+        onOpen={() => openExtensionStripe(extensionAttention)}
+        onRecord={async () => { if (await recordExtensionPayment(extensionAttention.id)) setReceivePaymentOpen(false); }}
         onReview={() => { setReceivePaymentOpen(false); setReviewRequestId(extensionAttention.id); }} />
     : null;
   const incompleteSteps = rentalStillNeedsPickupClearance(rental.status)
@@ -9080,7 +9084,7 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
 
     {receivePaymentOpen && flexiblePaymentsEnabled && rental.pending_external_payment_id && !flexibleState && <RentalReceiptDialog title="Checking unfinished payment" onClose={() => setReceivePaymentOpen(false)}>{flexibleReadError ? <><p role="alert">{flexibleReadError}</p><button type="button" onClick={refreshFlexibleState}>Retry</button></> : <p role="status">Loading the saved payment…</p>}</RentalReceiptDialog>}
     {receivePaymentOpen && (!flexiblePaymentsEnabled || !rental.pending_external_payment_id || flexibleState) && (flexiblePaymentsEnabled && (!rental.pending_external_payment_id || flexibleState?.receipts?.some(r => r.id === rental.pending_external_payment_id && r.allocation_version === 2))
-      ? <FlexibleReceivePayment initialTab={receivePaymentTab} extensionPayment={extensionPayment} protectedDeposit={['held','adjustment_refund_due','release_pending','released','transferred'].includes(String(rental.deposit_status||'').toLowerCase())?0:Number(rental.security_deposit||0)}
+      ? <FlexibleReceivePayment initialTab={receivePaymentTab} extensionPayment={extensionPayment} extensionOnly={extensionOnly} protectedDeposit={['held','adjustment_refund_due','release_pending','released','transferred'].includes(String(rental.deposit_status||'').toLowerCase())?0:Number(rental.security_deposit||0)}
       onStripeOpen={async target => {if(target.id==='rental')return createAdminPaymentLink(rental,'open',target.amount);const win=window.open('about:blank','_blank');if(!win)throw Error('Allow pop-ups to open Stripe checkout.');win.opener=null;try{const url=await createManualStripePaymentLink({rental,charge:target.charge});win.location.replace(url);}catch(e){win.close();throw e;}}}
       onStripeSavedCard={chargeRentalSavedCard ? target=>target.id==='rental' ? createAdminPaymentLink(rental,'saved',target.amount) : chargeRentalSavedCard({...target.charge,total_amount:target.amount}) : null}
       stripeTargets={[
@@ -9089,7 +9093,7 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
       ]} onStripeCreate={createAdminPaymentLink || createManualStripePaymentLink ? async target => target.id==='rental' ? createAdminPaymentLink(rental,'link',target.amount) : createManualStripePaymentLink({rental,charge:target.charge}) : null}
       onStripeEmail={(target,url,channel) => {setReceivePaymentOpen(false);setContactModal({charge:target.charge||null,rentalBalance:Boolean(target.rentalBalance),stripeUrl:url,paymentReceiptId:target.paymentReceiptId,paymentAmount:target.amount,preferredChannel:channel,initialTemplateKey:'manual_payment_due'});}}
  client={supabase} rental={rental} charges={rentalCharges} rentalDue={invoiceBalanceDue} initialChargeIds={receiveChargeIds} canCollectRent={Boolean(recordTestPayment)} canManageCharges={Boolean(recordExternalRentalCharge)} onRecord={async (...args) => { const result = await recordExternalTollPayment(...args); await refreshFlexibleState(); return result; }} onClose={() => { setReceivePaymentOpen(false); void refreshFlexibleState(); }}/>
-       : <ReceivePayment initialTab={receivePaymentTab} extensionPayment={extensionPayment} protectedDeposit={['held','adjustment_refund_due','release_pending','released','transferred'].includes(String(rental.deposit_status||'').toLowerCase())?0:Number(rental.security_deposit||0)}
+       : <ReceivePayment initialTab={receivePaymentTab} extensionPayment={extensionPayment} extensionOnly={extensionOnly} protectedDeposit={['held','adjustment_refund_due','release_pending','released','transferred'].includes(String(rental.deposit_status||'').toLowerCase())?0:Number(rental.security_deposit||0)}
       onStripeOpen={async target => {if(target.id==='rental')return createAdminPaymentLink(rental,'open',target.amount);const win=window.open('about:blank','_blank');if(!win)throw Error('Allow pop-ups to open Stripe checkout.');win.opener=null;try{const url=await createManualStripePaymentLink({rental,charge:target.charge});win.location.replace(url);}catch(e){win.close();throw e;}}}
       onStripeSavedCard={chargeRentalSavedCard ? target=>target.id==='rental' ? createAdminPaymentLink(rental,'saved',target.amount) : chargeRentalSavedCard({...target.charge,total_amount:target.amount}) : null}
       stripeTargets={[
@@ -9380,8 +9384,7 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
         onOpen={openDocument} onReview={markDocument}
         onUpload={uploadAdminBookingDocument ? () => { setReviewRequestId(null); setExtensionInsuranceRequestId(reviewRequest.id); } : null}
         onSend={() => { setReviewRequestId(null); setContactModal({ extension: reviewRequest }); }}
-        onCheckout={() => openExtensionStripe(reviewRequest)}
-        onRecord={() => recordExtensionPayment(reviewRequest.id)}
+        onTakePayment={() => { setReviewRequestId(null); openReceivePayment([], 'stripe', reviewRequest.id); }}
         onCancelApproval={() => cancelApprovedExtension(reviewRequest.id)}
       />, document.body)}
       {extensionOpen && createPortal(<AdminRentalExtensionModal rental={rental} onPreview={previewRentalAmendment} onApply={applyRentalAmendment} onCancel={() => { setExtensionOpen(false); setDetailsExpanded(true); }} />, document.body)}
@@ -9446,21 +9449,20 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
   </fieldset></article>;
 }
 
-function ExtensionStripePayment({ request, onOpen, onSend, onReview }) {
-  const [opening, setOpening] = useState(false);
+function ExtensionCollection({ request, tab, focused, onOpen, onRecord, onReview }) {
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const stripe = tab === 'stripe';
   const expired = request.payment_due_at && Date.parse(request.payment_due_at) <= Date.now();
   return <>
     <legend>Approved extension · {money(request.extension_total_amount)}</legend>
-    <p>Through {formatRentalDate(request.requested_return_date, request.requested_return_time)}. This amount has its own checkout and is excluded from the amounts below.</p>
-    {expired ? <button type="button" onClick={onReview}>Review expired extension</button> : <div className="row-actions">
-      <button type="button" className="approve" disabled={opening} onClick={async () => {
-        setOpening(true);
+    <p>Through {formatRentalDate(request.requested_return_date, request.requested_return_time)}{!focused && ' · Collected separately from the balance below'}</p>
+    {expired && stripe ? <button type="button" onClick={onReview}>Review expired extension</button> :
+      <button type="button" className="approve" disabled={busy} onClick={async () => {
+        setBusy(true);
         setError('');
-        try { await onOpen(); } catch (e) { setError(e.message); } finally { setOpening(false); }
-      }}>Pay extension with Stripe</button>
-      <button type="button" disabled={opening} onClick={onSend}>Send extension payment link</button>
-    </div>}
+        try { await (stripe ? onOpen() : onRecord()); } catch (e) { setError(e.message); } finally { setBusy(false); }
+      }}>{stripe ? 'Pay extension with Stripe' : 'Record external payment'}</button>}
     {error && <p role="alert">{error}</p>}
   </>;
 }
