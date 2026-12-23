@@ -84,7 +84,7 @@ test('Extend rental is available on active and overdue rentals and hidden after 
   const line=source.split('\n').find(line=>line.includes('<CalendarClock size={14}/> Extend rental</button>'));
   const code=await transformWithOxc(`function Action(){return <>${line}</>}; Action;`,'action.jsx',{jsx:{runtime:'classic'}});
   for (const [status,visible] of [['active',true],['rented',true],['overdue',true],['completed',false],['cancelled',false],['return_initiated',false],['ready_for_pickup',false]]) {
-    const Action=vm.runInNewContext(code.code,{...helpers,runCardAction: (_action, run) => run(),rental:{...rental,status},detailed:true,previewRentalAmendment:()=>{},applyRentalAmendment:()=>{},setExtensionOpen:()=>{}});
+    const Action=vm.runInNewContext(code.code,{...helpers,runCardAction: (_action, run) => run(),rental:{...rental,status},detailed:true,extensionAttention:null,previewRentalAmendment:()=>{},applyRentalAmendment:()=>{},setExtensionOpen:()=>{}});
     assert.equal(renderToStaticMarkup(React.createElement(Action)).includes('Extend rental'),visible,status);
   }
 });

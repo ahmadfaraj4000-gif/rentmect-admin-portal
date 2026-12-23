@@ -1,3 +1,4 @@
+import ExtensionReview from './ExtensionReview.jsx';
 import { RentalPaymentToolbar } from './TransferFunds.jsx';
 import { isStripeCheckout } from './lib/stripeCheckout.js';
 import {pickupCorrection} from './lib/pickupCorrection.js'
@@ -175,10 +176,10 @@ const DEFAULT_BOOKING_POLICY = {
 };
 const DOCUMENT_BUCKET = 'rental-documents';
 const VEHICLE_IMAGE_BUCKET = 'vehicle-images';
-const BLOCKING_RENTAL_STATUSES = ['pending', 'documents_needed', 'document_review', 'ready_for_pickup', 'approved', 'active', 'overdue', 'return_initiated', 'checkout_hold'];
+const BLOCKING_RENTAL_STATUSES = ['pending', 'documents_needed', 'document_review', 'ready_for_pickup', 'approved', 'active', 'rented', 'overdue', 'return_initiated', 'checkout_hold'];
 const AVAILABILITY_RENTAL_STATUSES = [...BLOCKING_RENTAL_STATUSES];
 const BLOCKING_VEHICLE_STATUSES = ['maintenance', 'unavailable', 'inactive'];
-const TURNAROUND_BUFFER_MINUTES = 0; // No time-based availability buffer; possession is released by admin return.
+
 const SMS_TEMPLATE_MAX_LENGTH = 900;
 const SMS_COMPLIANCE_FOOTER = 'Reply STOP to unsubscribe or HELP for help.';
 function smsTemplateComplianceError(value) {
@@ -2324,7 +2325,7 @@ function App() {
     return true;
   }
 
-  async function decideExtension(id, approve) {
+  async function decideExtension(id, approve, entered = '') {
     if (!requireStaffPermission('rental.edit', 'approve or decline rental extensions')) return false;
     const request = extensionRequests.find((item) => item.id === id);
     const extensionInsurance = latestInsurancePacket(documents.filter((document) => document.rental_id === request?.rental_id), id);
@@ -2336,8 +2337,6 @@ function App() {
     let rateAgreement = null;
     let quote = null;
     if (approve && request.request_kind === 'same_vehicle_extension') {
-      const entered = window.prompt('Confirm the customer’s agreed daily rate for the added dates. A replacement vehicle does not automatically change the agreed rate.', String(request.agreed_daily_rate ?? ''));
-      if (entered === null) return;
       const rate = Number(entered);
       if (!entered.trim() || !Number.isFinite(rate) || rate < 0) return notify('Enter a valid agreed extension rate.');
       const { data, error } = await supabase.rpc('admin_preview_extension_rate', { p_extension_request_id: id, p_daily_rate: rate });
@@ -2378,11 +2377,15 @@ function App() {
       notify('Approve the complete new extension insurance packet before recording payment.');
       return;
     }
+    if (request?.stripe_checkout_session_id || request?.stripe_payment_intent_id) {
+      return notify('Check the existing Stripe payment before recording an external receipt.', 'error');
+    }
     if (!window.confirm(`Record ${money(request?.extension_total_amount || 0)} as received outside Stripe and activate this extension?`)) return;
     const { error } = await supabase.rpc('record_admin_local_rental_extension_payment', {
       p_extension_request_id: id,
     });
     if (error) return notify(error.message);
+    setExtensionRequests(current => current.map(item => item.id === id ? { ...item, status: 'activated', payment_status: 'paid' } : item));
     notify('Extension payment recorded and the rental return window is updated.', 'success');
     loadAllData({ silent: true });
   }
@@ -5392,7 +5395,7 @@ function FleetCalendar({ vehicles, rentals, availabilityBlocks, availabilityBloc
   const viewEnd = days[days.length - 1]?.iso || viewStart;
   const updateBlock = (key, value) => setAvailabilityBlockForm({ ...availabilityBlockForm, [key]: value });
   const canonicalRentals = canonicalEvents
-    .filter((event) => ['rental', 'checkout_hold', 'late_return_lock'].includes(event.event_type))
+    .filter((event) => ['rental', 'checkout_hold'].includes(event.event_type))
     .map((event) => ({
       id: event.id,
       vehicle_id: event.vehicle_id,
@@ -5403,7 +5406,6 @@ function FleetCalendar({ vehicles, rentals, availabilityBlocks, availabilityBloc
       status: event.status,
       profiles: { full_name: event.customer_name },
       booking_source: event.label,
-      physical_return_lock: event.event_type === 'late_return_lock',
       checkout_expires_at: event.expires_at,
     }));
   const canonicalBlocks = canonicalEvents
@@ -5574,7 +5576,7 @@ function FleetCalendar({ vehicles, rentals, availabilityBlocks, availabilityBloc
   }
 
   function blockedRentalHint(rental) {
-    setCalendarHint(`${availabilityTypes[rentalStatusToAvailabilityType(rental?.status)]?.label || 'Booked'} time comes from a rental. Cars that are out remain unavailable until admin-confirmed return; Available only removes manual calendar blocks.`);
+    setCalendarHint(`${availabilityTypes[rentalStatusToAvailabilityType(rental?.status)]?.label || 'Booked'} time comes from a rental. Cars on the road have a two-hour grace period after the scheduled return.`);
     setPaintRange(null);
   }
 
@@ -5599,7 +5601,7 @@ function FleetCalendar({ vehicles, rentals, availabilityBlocks, availabilityBloc
   }
 
   function handleGraceSegment(segment, dayIso) {
-    setCalendarHint(`Awaiting admin-confirmed return. The scheduled return was ${formatTimeOnly(segment.dueAt)}. This possession lock cannot be cleared as a normal calendar block.`);
+    setCalendarHint(`Return grace ends at ${formatDateTime(segment.standardAvailableAt)}.`);
     setPaintRange(null);
   }
 
@@ -5669,7 +5671,7 @@ function FleetCalendar({ vehicles, rentals, availabilityBlocks, availabilityBloc
           {calendarActionLabel(key, availabilityTypes)}
         </button>
       ))}
-      <em>Reserved and On the Road appear automatically from rentals. Clear Manual Block never removes rentals, extension holds, or physical-return locks.</em>
+      <em>Reserved and On the Road appear automatically from rentals. Clear Manual Block never removes rentals, extension holds, or return grace periods.</em>
     </div>
 
     <div className="calendar-scroller">
@@ -5744,7 +5746,7 @@ function FleetCalendar({ vehicles, rentals, availabilityBlocks, availabilityBloc
                   key={segment.id}
                   title={segment.title}
                   aria-label={segment.kind === 'possession'
-                    ? `Unavailable until admin-confirmed return.`
+                    ? `Return grace ends at ${formatDateTime(segment.standardAvailableAt)}.`
                     : segment.kind === 'manual-block' && !MANUAL_CALENDAR_BLOCK_TYPES.has(String(segment.item?.block_type || '').toLowerCase())
                       ? `${segment.label}. System controlled.`
                       : `${segment.label}. Click to edit.`}
@@ -5838,7 +5840,7 @@ function AvailabilityBlockModal({ modal, setModal, vehicles, availabilityTypes, 
         <CalendarClock size={22}/>
         <div>
           <strong>{modal.mode === 'edit' ? 'Edit Calendar Block' : isClear ? 'Clear Availability Blocks' : 'Confirm Calendar Block'}</strong>
-          <span>{isClear ? 'Only admin-created blocks are cleared. Rentals, extension holds, and physical-return locks stay protected.' : 'Adjust the vehicle, dates, and block type before saving.'}</span>
+          <span>{isClear ? 'Only admin-created blocks are cleared. Rentals, extension holds, and return grace periods stay protected.' : 'Adjust the vehicle, dates, and block type before saving.'}</span>
         </div>
         <button type="button" className="admin-close-button" onClick={onCancel} disabled={modal.saving} aria-label="Close calendar block dialog"><X size={18}/></button>
       </div>
@@ -8536,11 +8538,11 @@ function ReturnMonitorRow({ rental, sendManualReminder, onOpenRental }) {
       <strong>{rental.profiles?.full_name || rental.user_email || 'Client'}</strong>
       <span>{rental.vehicles?.name || 'Vehicle'}</span>
       <small>Return {formatRentalDate(rental.return_date, rental.return_time)}</small>
-      {returnState.hardLocked && <small>Inventory hard-locked until physical return and inspection.</small>}
+      {returnState.hardLocked && <small>Inspect the vehicle before the next pickup.</small>}
     </div>
     <div className="row-actions">
       {today && <em className="due-pill">Due Today</em>}
-      {returnState.inGrace && <em className="due-pill">3-Hour Grace</em>}
+      {returnState.inGrace && <em className="due-pill">2-Hour Grace</em>}
       {overdue && <em className="overdue-pill">Hard Locked</em>}
       <em>{prettyStatus(rental.status)}</em>
       {onOpenRental && <button type="button" onClick={() => onOpenRental(rental.id)}><FileText size={16}/> View rental</button>}
@@ -8652,6 +8654,7 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [editRentalOpen, setEditRentalOpen] = useState(false);
   const [swapOpen, setSwapOpen] = useState(false);
+  const [reviewRequestId, setReviewRequestId] = useState(null);
   const [extensionOpen, setExtensionOpen] = useState(false);
   const [rentalAccount, setRentalAccount] = useState(null);
   const [refundModalOpen, setRefundModalOpen] = useState(false);
@@ -8670,6 +8673,15 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
   const runCardAction = (action, run) => summaryOnly ? onRequestAction?.(action) : run();
   useEffect(() => {
     if (summaryOnly || !initialAction) return;
+    if (initialAction.startsWith('deny-extension:')) {
+      const id = initialAction.slice('deny-extension:'.length);
+      if (extensionRequests.some(item => item.id === id && item.rental_id === rental.id && item.status === 'pending')) decideExtension(id, false);
+      return;
+    }
+    if (initialAction.startsWith('extension:')) {
+      setReviewRequestId(initialAction.slice('extension:'.length));
+      return;
+    }
     if (initialAction.startsWith('step:')) {
       const step = initialAction.slice(5);
       if (step === 'payment') openPaymentStep(); else setAdminStepScope(step);
@@ -8761,6 +8773,7 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
     (summaryOnly || !archive.original || archive.original.agreement_snapshot === rental.agreement_snapshot) ? archive : null
   const progressSteps = getRentalProgressSteps({...checklistRental, originalSignedAt:savedOriginal?.original?.signed_at}, documentsForProgress, rental.merchant_id ? new Set() : emergencyScopeSet, rental.merchant_id ? new Set() : completionScopeSet);
   const rentalExtensions = extensionRequests.filter((request) => request.rental_id === rental.id || request.rentals?.id === rental.id);
+  const reviewRequest = rentalExtensions.find(request => request.id === reviewRequestId && ['pending','approved_pending_payment'].includes(request.status));
   const extensionInsuranceRequest = rentalExtensions.find((request) => request.id === extensionInsuranceRequestId);
   const extensionAttention = [...rentalExtensions]
     .filter((request) => ['pending', 'approved_pending_payment'].includes(String(request.status || '').toLowerCase()))
@@ -8993,7 +9006,12 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
         <div className="rental-card-secondary-actions">
           {detailed && rental.status !== 'cancelled' && !tripStartIsLocked(rental) && <button type="button" onClick={() => runCardAction('edit', () => setEditRentalOpen(true))}><Pencil size={14}/> Edit</button>}
           {detailed && previewRentalAmendment && applyRentalAmendment && requiresPhysicalReturnLock(rental) && <button type="button" onClick={() => runCardAction('swap', () => setSwapOpen(true))}><Car size={14}/> Swap vehicle</button>}
-          {detailed && previewRentalAmendment && applyRentalAmendment && ['active', 'rented', 'overdue'].includes(rental.status) && !rental.inspection_completed_at && <button type="button" onClick={() => runCardAction('extend', () => setExtensionOpen(true))}><CalendarClock size={14}/> Extend rental</button>}
+          {extensionAttention && <button type="button" className="approve" onClick={() => runCardAction('extension:' + extensionAttention.id, () => setReviewRequestId(extensionAttention.id))}>
+            <CalendarClock size={14}/> {extensionAttention.status === 'pending' ? 'Approve extension' : 'Extension payment'}
+          </button>}
+          {extensionAttention?.status === 'pending' && <button type="button" className="reject"
+            onClick={() => runCardAction('deny-extension:' + extensionAttention.id, () => decideExtension(extensionAttention.id, false))}>Deny</button>}
+          {detailed && !extensionAttention && previewRentalAmendment && applyRentalAmendment && ['active', 'rented', 'overdue'].includes(rental.status) && !rental.inspection_completed_at && <button type="button" onClick={() => runCardAction('extend', () => setExtensionOpen(true))}><CalendarClock size={14}/> Extend rental</button>}
           <button type="button" onClick={() => runCardAction('documents', () => setAdminStepScope('agreement'))}><FileSignature size={14}/> Documents</button>
           <button type="button" onClick={() => runCardAction('contact', () => setContactModal({ charge: null, initialTemplateKey: rental.agreement_signed ? '' : 'manual_agreement_signature_required' }))}><MessageCircle size={14}/> Contact</button>
           <details className="rental-overflow-menu">
@@ -9033,7 +9051,7 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
       {!depositReviewCompleteWithDebt && reviewedDepositApplied !== undefined && <p role="status" className="deposit-review-note">{money(reviewedDepositApplied)} deposit applied · {balanceDue > 0.005 ? `${money(balanceDue)} still due.` : 'Balance settled.'}</p>}
       {depositReviewRequired && <small className="deposit-review-note">{rental.deposit_status === 'release_pending' ? 'Refund processing' : rental.deposit_release_error ? 'Refund needs attention' : rental.deposit_review_follow_up_at ? 'On hold' : 'Needs deposit review'} · Returned {rental.inspection_completed_at ? formatEasternDateTime(rental.inspection_completed_at) : '—'}{rental.deposit_review_follow_up_at ? ` · Follow up ${formatEasternDateTime(rental.deposit_review_follow_up_at)}` : ''}</small>}
       {rental.customer_auth_deleted_at && <small className="archived-customer-note"><AlertTriangle size={14}/> Auth account deleted {new Date(rental.customer_auth_deleted_at).toLocaleDateString()}; rental retained as an auditable business record.</small>}
-      {returnState.hardLocked && <small className="late-return-critical"><AlertTriangle size={14}/> PHYSICAL RETURN LOCK — complete the return inspection before another booking.</small>}
+      {returnState.hardLocked && <small className="late-return-critical"><AlertTriangle size={14}/> Complete the return inspection before the next pickup.</small>}
     </div>}
 
     {receivePaymentOpen && flexiblePaymentsEnabled && rental.pending_external_payment_id && !flexibleState && <RentalReceiptDialog title="Checking unfinished payment" onClose={() => setReceivePaymentOpen(false)}>{flexibleReadError ? <><p role="alert">{flexibleReadError}</p><button type="button" onClick={refreshFlexibleState}>Retry</button></> : <p role="status">Loading the saved payment…</p>}</RentalReceiptDialog>}
@@ -9098,7 +9116,7 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
         {activityPage.loading && <small role="status">Loading activity…</small>}
         {activityPage.error && <p role="alert">{activityPage.error} <button type="button" onClick={activityPage.next}>Retry</button></p>}
         {activityPage.more && !activityPage.error && <button className="secondary-btn" type="button" disabled={activityPage.loading} onClick={activityPage.next}>Load more activity</button>}
-        <RentalExtensionActions requests={rentalExtensions} documents={rentalDocuments} vehicles={vehicles} decideExtension={decideExtension} recordExtensionPayment={recordExtensionPayment} cancelApprovedExtension={cancelApprovedExtension} sendExtensionPaymentLink={(extension) => setContactModal({ extension })} openDocument={openDocument} markDocument={markDocument} onManageInsurance={uploadAdminBookingDocument ? (request) => setExtensionInsuranceRequestId(request.id) : null} />
+        <RentalExtensionActions onReviewRequest={setReviewRequestId} requests={rentalExtensions} documents={rentalDocuments} vehicles={vehicles} decideExtension={decideExtension} recordExtensionPayment={recordExtensionPayment} cancelApprovedExtension={cancelApprovedExtension} sendExtensionPaymentLink={(extension) => setContactModal({ extension })} openDocument={openDocument} markDocument={markDocument} onManageInsurance={uploadAdminBookingDocument ? (request) => setExtensionInsuranceRequestId(request.id) : null} />
         {rentalReports.length > 0 && <DamageReportList reports={rentalReports} />}
         {!activityPage.loading && !activityPage.error && !activityNeedsAttention && rentalExtensions.length === 0 && rentalReports.length === 0 && stepCompletions.length === 0 && activityEvents.length === 0 && <small>No extension, payment, waiver, incident, or admin-completion activity is attached to this rental.</small>}
       </div>
@@ -9330,6 +9348,20 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
         }}
       />}
       {swapOpen && createPortal(<VehicleSwapModal rental={rental} vehicles={vehicles} onPreview={previewRentalAmendment} onApply={applyRentalAmendment} onCancel={() => setSwapOpen(false)} onExtend={() => { setSwapOpen(false); setExtensionOpen(true); }} />, document.body)}
+      {reviewRequest && createPortal(<ExtensionReview key={reviewRequest.id} request={reviewRequest} rental={rental}
+        packet={latestInsurancePacket(rentalDocuments, reviewRequest.id)} vehicles={vehicles}
+        money={money} formatRentalDate={formatRentalDate} coverageLabel={insuranceCoverageLabel} useDialogFocus={useDialogFocus}
+        onClose={() => setReviewRequestId(null)} onDecide={(approve, rate) => decideExtension(reviewRequest.id, approve, rate)}
+        onOpen={openDocument} onReview={markDocument}
+        onUpload={uploadAdminBookingDocument ? () => { setReviewRequestId(null); setExtensionInsuranceRequestId(reviewRequest.id); } : null}
+        onSend={() => { setReviewRequestId(null); setContactModal({ extension: reviewRequest }); }}
+        onCheckout={async () => {
+          const url = await createManualStripePaymentLink({ rental, extension: reviewRequest });
+          if (isStripeCheckout(url)) window.location.assign(url);
+        }}
+        onRecord={() => recordExtensionPayment(reviewRequest.id)}
+        onCancelApproval={() => cancelApprovedExtension(reviewRequest.id)}
+      />, document.body)}
       {extensionOpen && createPortal(<AdminRentalExtensionModal rental={rental} onPreview={previewRentalAmendment} onApply={applyRentalAmendment} onCancel={() => { setExtensionOpen(false); setDetailsExpanded(true); }} />, document.body)}
       {editRentalOpen && createPortal(<RentalAmendmentModal
         rental={rental}
@@ -11769,7 +11801,7 @@ function RequirementList({ requirements = [] }) {
   </div>;
 }
 
-function RentalExtensionActions({ requests = [], documents = [], vehicles = [], decideExtension, recordExtensionPayment, cancelApprovedExtension, sendExtensionPaymentLink, openDocument, markDocument, onManageInsurance }) {
+function RentalExtensionActions({ onReviewRequest, requests = [], documents = [], vehicles = [], decideExtension, recordExtensionPayment, cancelApprovedExtension, sendExtensionPaymentLink, openDocument, markDocument, onManageInsurance }) {
   const activeRequests = requests
     .filter((request) => ['pending', 'approved_pending_payment', 'activated', 'rejected', 'cancelled'].includes(request.status))
     .sort((a, b) => new Date(b.updated_at || b.created_at || 0) - new Date(a.updated_at || a.created_at || 0));
@@ -11828,7 +11860,7 @@ function RentalExtensionActions({ requests = [], documents = [], vehicles = [], 
           {onManageInsurance && ['pending', 'approved_pending_payment', 'activated'].includes(status) && <button type="button" className={!extensionInsurance ? 'approve' : ''} onClick={() => onManageInsurance(request)}><Upload size={14}/> {extensionInsurance ? 'Replace Extension Insurance' : 'Add Extension Insurance'}</button>}
           {extensionInsurance?.documents.map((document) => <button type="button" key={document.id} onClick={() => openDocument?.(document)}><FileText size={14}/> Open {insuranceCoverageLabel(document.insurance_coverage_type)}</button>)}
           {extensionInsurance && extensionInsurance.status !== 'approved' && markDocument && <button type="button" className="approve" onClick={() => markDocument(extensionInsurance.representative.id, 'approved')}><CheckCircle2 size={14}/> Approve Packet</button>}
-          {request.status === 'pending' && decideExtension && <button type="button" className="approve" disabled={!insuranceApproved} title={!insuranceApproved ? 'Approve the new extension insurance packet first.' : undefined} onClick={() => decideExtension(request.id, true)}><CheckCircle2 size={14}/> Approve &amp; Notify Customer</button>}
+          {request.status === 'pending' && decideExtension && <button type="button" className="approve" onClick={() => onReviewRequest(request.id)}><CheckCircle2 size={14}/> Approve extension</button>}
           {request.status === 'pending' && decideExtension && <button type="button" className="reject" onClick={() => decideExtension(request.id, false)}><XCircle size={14}/> Reject</button>}
           {request.status === 'approved_pending_payment' && recordExtensionPayment && <button type="button" className="approve" onClick={() => recordExtensionPayment(request.id)}><CreditCard size={14}/> Record Payment &amp; Activate</button>}
           {request.status === 'approved_pending_payment' && sendExtensionPaymentLink && <button type="button" onClick={() => sendExtensionPaymentLink(request)}><Send size={14}/> Send Extension Payment Link</button>}
@@ -12879,8 +12911,8 @@ function rentalPeriodsOverlap(reservation, rental) {
   if (!requestedStart || !requestedEnd || !bookedStart || !bookedEnd) return false;
 
   const blockedUntil = getTurnaroundBlockedUntil(bookedEnd, rental);
-  const requestedBlockedUntil = new Date(requestedEnd.getTime() + TURNAROUND_BUFFER_MINUTES * 60 * 1000);
-  return requestedStart < blockedUntil && requestedBlockedUntil > bookedStart;
+
+  return requestedStart < blockedUntil && requestedEnd > bookedStart;
 }
 function availabilityBlockOverlapsReservation(block, reservation) {
   const requestedStart = parseRentMeCtDateTime(reservation?.pickupDate, reservation?.pickupTime);
@@ -12897,14 +12929,6 @@ function manualBookingVehicleAvailability(vehicle, reservation, rentals = [], av
     return { available: false, reason: prettyVehicleStatus(vehicleStatus) };
   }
   if (!windowReady) return { available: false, reason: 'Choose dates first' };
-
-  const physicalReturnLock = rentals.find((rental) =>
-    rental.vehicle_id === vehicle.id &&
-    requiresPhysicalReturnLock(rental)
-  );
-  if (physicalReturnLock) {
-    return { available: false, reason: 'Physical return and inspection required' };
-  }
 
   const conflictingRental = rentals.find((rental) =>
     rental.vehicle_id === vehicle.id &&
@@ -12942,7 +12966,7 @@ function getAvailabilityBlockBlockedUntil(block) {
   return getTurnaroundBlockedUntil(blockEnd, block);
 }
 function getTurnaroundBlockedUntil(dueAt, item) {
-  return requiresPhysicalReturnLock(item) ? new Date(8640000000000000) : dueAt;
+  return requiresPhysicalReturnLock(item) ? new Date(dueAt.getTime() + 2 * 60 * 60 * 1000) : dueAt;
 }
 function rentalBlocksCalendarDay(rental, dayStart, dayEnd) {
   const bookedStart = parseRentMeCtDateTime(rental?.pickup_date, rental?.pickup_time);
@@ -12996,23 +13020,10 @@ function buildCalendarDaySegments({ rentals = [], blocks = [], dayIso, vehicleId
     const start = parseRentMeCtDateTime(rental.pickup_date, rental.pickup_time);
     const bookedEnd = parseRentMeCtDateTime(rental.return_date, rental.return_time);
     const blockedUntil = getRentalBlockedUntil(rental);
-    const standardAvailableAt = bookedEnd ? new Date(bookedEnd.getTime() + TURNAROUND_BUFFER_MINUTES * 60 * 1000) : null;
     if (!start || !bookedEnd || !blockedUntil) return [];
-    // Canonical possession events end at the viewport boundary, not the
-    // scheduled return. Never render that boundary as an actual due date.
-    if (rental.physical_return_lock) {
-      if (start >= nextDayStart || blockedUntil <= dayStart) return [];
-      return [{
-        id: `rental-possession-${rental.id}`, kind: 'rental', item: rental,
-        ...toSegmentPosition(start, blockedUntil),
-        color: availabilityTypes.on_road?.color || DEFAULT_AVAILABILITY_TYPES.on_road.color,
-        label: 'Awaiting return',
-        title: `${rental.profiles?.full_name || 'Client'} — vehicle out. Unavailable until admin-confirmed return and inspection.`,
-      }];
-    }
     const type = rentalStatusToAvailabilityType(rental.status);
     const color = availabilityTypes[type]?.color || DEFAULT_AVAILABILITY_TYPES[type]?.color;
-    const title = `${rental.profiles?.full_name || 'Client'} - ${prettyStatus(rental.status)}. Booked ${formatRentalDate(rental.pickup_date, rental.pickup_time)} to ${formatRentalDate(rental.return_date, rental.return_time)}. ${requiresPhysicalReturnLock(rental) ? 'Unavailable until admin-confirmed return.' : 'Reserved through ' + formatDateTime(blockedUntil) + '.'}`;
+    const title = `${rental.profiles?.full_name || 'Client'} - ${prettyStatus(rental.status)}. Booked ${formatRentalDate(rental.pickup_date, rental.pickup_time)} to ${formatRentalDate(rental.return_date, rental.return_time)}. ${'Reserved through ' + formatDateTime(blockedUntil) + '.'}`;
     const segments = [];
     if (start < nextDayStart && bookedEnd > dayStart) {
       segments.push({
@@ -13032,11 +13043,11 @@ function buildCalendarDaySegments({ rentals = [], blocks = [], dayIso, vehicleId
         sourceKind: 'rental',
         item: rental,
         dueAt: bookedEnd,
-        standardAvailableAt,
+        standardAvailableAt: blockedUntil,
         ...toSegmentPosition(bookedEnd, blockedUntil),
         color: '#f4c95d',
-        label: '',
-        title: `Awaiting admin-confirmed return. Scheduled return: ${formatTimeOnly(bookedEnd)}. No automatic late charge.`,
+        label: 'Grace',
+        title: `Return grace until ${formatDateTime(blockedUntil)}.`,
       });
     }
     return segments;
@@ -13047,7 +13058,6 @@ function buildCalendarDaySegments({ rentals = [], blocks = [], dayIso, vehicleId
     const start = parseRentMeCtDateTime(block.start_date, block.start_time || '12:00 AM');
     const bookedEnd = parseRentMeCtDateTime(block.end_date, block.end_time || '11:59 PM');
     const blockedUntil = getAvailabilityBlockBlockedUntil(block);
-    const standardAvailableAt = bookedEnd ? new Date(bookedEnd.getTime() + TURNAROUND_BUFFER_MINUTES * 60 * 1000) : null;
     if (!start || !bookedEnd || !blockedUntil) return [];
     const segments = [];
     if (start < nextDayStart && bookedEnd > dayStart) {
@@ -13204,7 +13214,7 @@ function buildOperationsQueue({ rentals, documents, messages, reports, extension
         const nextRisk = nextRental
           ? ` NEXT BOOKING AT RISK: ${formatRentalDate(nextRental.pickup_date, nextRental.pickup_time)}.`
           : '';
-        items.push({ id: `overdue-${rental.id}`, bucket: 'return_attention', severity: 'critical', title: 'Late return — awaiting admin return', subtitle: `${customer} • ${vehicle}`, detail: `Due ${formatRentalDate(rental.return_date, rental.return_time)}. Physical return and inspection are required before this car can be booked. No automatic late charge.${nextRisk}`, rental });
+        items.push({ id: `overdue-${rental.id}`, bucket: 'return_attention', severity: 'critical', title: 'Late return — awaiting admin return', subtitle: `${customer} • ${vehicle}`, detail: `Due ${formatRentalDate(rental.return_date, rental.return_time)}. Inspect the car before the next pickup. No automatic late charge.${nextRisk}`, rental });
       } else if (isDueSoon(rental.return_date, rental.return_time)) {
         items.push({ id: `due-${rental.id}`, bucket: 'return_attention', severity: 'warning', title: 'Return due soon', subtitle: `${customer} • ${vehicle}`, detail: `Due ${formatRentalDate(rental.return_date, rental.return_time)}`, rental });
       }
@@ -14324,7 +14334,8 @@ function getLateReturnState(returnDate, returnTime, status) {
   const due = parseRentMeCtDateTime(returnDate, returnTime);
   const hardLocked = ['active', 'rented', 'overdue', 'return_initiated'].includes(normalizedStatus);
   const overdue = hardLocked && normalizedStatus !== 'return_initiated' && Boolean(due && new Date() >= due);
-  return { due, graceEnds: null, inGrace: false, overdue, hardLocked };
+  const graceEnds = hardLocked && due ? new Date(due.getTime() + 7200000) : null;
+  return { due, graceEnds, inGrace: Boolean(graceEnds && new Date() >= due && new Date() < graceEnds), overdue, hardLocked };
 }
 function requiresPhysicalReturnLock(rental) {
   return getLateReturnState(rental?.return_date, rental?.return_time, rental?.status).hardLocked;
