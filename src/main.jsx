@@ -2502,7 +2502,7 @@ function App() {
     const amendment = data?.amendment;
     const settlement = data?.settlement;
     if (['extension', 'extension_revision'].includes(form.operation)) {
-      notify(`Rental ${form.operation === 'extension_revision' ? 'revised' : 'extended'} through ${formatRentalDate(form.returnDate, form.returnTime)}. ${money(settlement?.balance_due ?? data?.total_due ?? 0)} remains due. ${Number(data?.credit_due || 0) > 0 ? `${money(data.credit_due)} customer credit is available for a separate refund. ` : ''}Use Take Payment to collect any balance. The updated agreement needs a signature.`, 'success');
+      notify(`Rental ${form.operation === 'extension_revision' ? 'revised' : 'extended'} through ${formatRentalDate(form.returnDate, form.returnTime)}. ${money(settlement?.balance_due ?? data?.total_due ?? 0)} remains due. ${Number(data?.credit_due || 0) > 0 ? `${money(data.credit_due)} customer credit is available for a separate refund. ` : ''}Use Take Payment to collect any balance.${rental.agreement_signed ? ' The signed agreement remains on file.' : ''}`, 'success');
       return data;
     }
     const lateFeeResult = data?.lateFeeDecision === 'waive'
@@ -8777,11 +8777,17 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
     (summaryOnly || !archive.original || archive.original.agreement_snapshot === rental.agreement_snapshot) ? archive : null
   const progressSteps = getRentalProgressSteps({...checklistRental, originalSignedAt:savedOriginal?.original?.signed_at}, documentsForProgress, rental.merchant_id ? new Set() : emergencyScopeSet, rental.merchant_id ? new Set() : completionScopeSet);
   const rentalExtensions = extensionRequests.filter((request) => request.rental_id === rental.id || request.rentals?.id === rental.id);
-  const reviewRequest = rentalExtensions.find(request => request.id === reviewRequestId && ['pending','approved_pending_payment','approved'].includes(request.status));
   const extensionInsuranceRequest = rentalExtensions.find((request) => request.id === extensionInsuranceRequestId);
   const extensionAttention = [...rentalExtensions]
     .filter((request) => ['pending', 'approved_pending_payment'].includes(String(request.status || '').toLowerCase()))
     .sort((left, right) => new Date(right.updated_at || right.created_at || 0) - new Date(left.updated_at || left.created_at || 0))[0];
+  // Check the loaded rental, even when Extend was clicked on a collapsed card.
+  const reviewRequest = extensionOpen ? extensionAttention : rentalExtensions.find(request =>
+    request.id === reviewRequestId && ['pending','approved_pending_payment','approved'].includes(request.status));
+  function closeExtensionReview() {
+    setReviewRequestId(null);
+    setExtensionOpen(false);
+  }
   const rentalReports = reports.filter((report) => report.rental_id === rental.id || report.rentals?.id === rental.id);
   const baseAdminState = getAdminRentalState(rental, effectiveReleaseChecklist);
   const defaultPickupMileage = rental?.starting_mileage ?? rental?.vehicles?.current_mileage ?? '';
@@ -9019,7 +9025,7 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
           {extensionAttention && <button type="button" className="approve" onClick={() => runCardAction('extension:' + extensionAttention.id, () => setReviewRequestId(extensionAttention.id))}>
             <CalendarClock size={14}/> {extensionAttention.status === 'pending' ? 'Review extension' : 'Review trip change'}
           </button>}
-          {detailed && previewRentalAmendment && applyRentalAmendment && ['active', 'rented', 'overdue'].includes(rental.status) && !rental.inspection_completed_at && <button type="button" onClick={() => extensionAttention ? runCardAction('extension:' + extensionAttention.id, () => setReviewRequestId(extensionAttention.id)) : runCardAction('extend', () => setExtensionOpen(true))}><CalendarClock size={14}/> Extend rental</button>}
+          {detailed && previewRentalAmendment && applyRentalAmendment && ['active', 'rented', 'overdue'].includes(rental.status) && !rental.inspection_completed_at && <button type="button" onClick={() => runCardAction('extend', () => setExtensionOpen(true))}><CalendarClock size={14}/> Extend rental</button>}
           <button type="button" onClick={() => runCardAction('documents', () => setAdminStepScope('agreement'))}><FileSignature size={14}/> Documents</button>
           <button type="button" onClick={() => runCardAction('contact', () => setContactModal({ charge: null, initialTemplateKey: rental.agreement_signed ? '' : 'manual_agreement_signature_required' }))}><MessageCircle size={14}/> Contact</button>
           <details className="rental-overflow-menu">
@@ -9357,22 +9363,22 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
         }}
       />}
       {swapOpen && createPortal(<VehicleSwapModal rental={rental} vehicles={vehicles} onPreview={previewRentalAmendment} onApply={applyRentalAmendment} onCancel={() => setSwapOpen(false)} onExtend={() => { setSwapOpen(false); setExtensionOpen(true); }} />, document.body)}
-      {reviewRequest && createPortal(<ExtensionReview key={reviewRequest.id} request={reviewRequest} rental={rental}
+      {reviewRequest && createPortal(<ExtensionReview key={reviewRequest.id} request={reviewRequest} rental={rental} manualAttempt={extensionOpen}
         packet={latestInsurancePacket(rentalDocuments, reviewRequest.id)} vehicles={vehicles}
         money={money} formatRentalDate={formatRentalDate} coverageLabel={insuranceCoverageLabel} useDialogFocus={useDialogFocus}
-        onClose={() => setReviewRequestId(null)} onDecide={async (approve, rate) => {
+        onClose={closeExtensionReview} onDecide={async (approve, rate) => {
           if (await decideExtension(reviewRequest.id, approve, rate)) {
-            setReviewRequestId(null);
+            closeExtensionReview();
             setDetailsExpanded(true);
           }
         }}
         onOpen={openDocument} onReview={markDocument}
-        onUpload={uploadAdminBookingDocument ? () => { setReviewRequestId(null); setExtensionInsuranceRequestId(reviewRequest.id); } : null}
-        onSend={() => { setReviewRequestId(null); setContactModal({ extension: reviewRequest }); }}
+        onUpload={uploadAdminBookingDocument ? () => { closeExtensionReview(); setExtensionInsuranceRequestId(reviewRequest.id); } : null}
+        onSend={() => { closeExtensionReview(); setContactModal({ extension: reviewRequest }); }}
         onRecordSwitch={recordExtensionPayment ? () => recordExtensionPayment(reviewRequest.id) : null}
         onCancelApproval={cancelApprovedExtension && (reviewRequest.status !== 'approved' || (invoiceBalanceDue >= Number(reviewRequest.extension_total_amount) && rental.return_date === reviewRequest.requested_return_date && rental.return_time === reviewRequest.requested_return_time)) ? () => cancelApprovedExtension(reviewRequest.id) : null}
       />, document.body)}
-      {extensionOpen && createPortal(<AdminRentalExtensionModal rental={rental} onPreview={previewRentalAmendment} onApply={applyRentalAmendment} onCancel={() => { setExtensionOpen(false); setDetailsExpanded(true); }} />, document.body)}
+      {extensionOpen && !reviewRequest && createPortal(<AdminRentalExtensionModal rental={rental} onPreview={previewRentalAmendment} onApply={applyRentalAmendment} onCancel={() => { setExtensionOpen(false); setDetailsExpanded(true); }} />, document.body)}
       {editRentalOpen && createPortal(<RentalAmendmentModal
         rental={rental}
         vehicles={vehicles}
@@ -9749,7 +9755,7 @@ function AdminRentalExtensionModal({ rental, onPreview, onApply, onCancel }) {
         {preview && <section ref={reviewRef} className="rental-amendment-preview" aria-live="polite"><strong>{revising ? 'Review revised extension' : 'Review extension'}</strong>
           <p>{formatEasternDateTime(preview.starts_at)} → {formatEasternDateTime(preview.ends_at)} · {preview.extension_days} billed day{preview.extension_days === 1 ? '' : 's'} at {money(preview.daily_rate)}/day{Number(preview.markup_percentage) > 0 ? ` plus the existing ${preview.markup_percentage}% age surcharge` : ''}</p>
           <div className="rental-amendment-ledger"><span>Previous unpaid balance <strong>{money(preview.previous_balance)}</strong></span><span>{revising ? 'Price adjustment, including tax' : 'Added dates, including tax'} <strong>{money(revising ? preview.total_delta : preview.extension_total)}</strong></span>{Number(preview.credit_due) > 0 && <span>Customer credit <strong>{money(preview.credit_due)}</strong></span>}<span>Total due after extension <strong>{money(preview.total_due)}</strong></span><span>Deposit held separately <strong>{money(preview.deposit_held)}</strong></span></div>
-          <p>Confirming updates the booked return and recalculates the balance immediately. Any customer credit is shown for a separate refund. Use Take Payment afterward. {!revising && rental.agreement_signed && rental.agreement_version === AGREEMENT_VERSION ? "The existing signature carries forward to these agreed dates." : "The customer must sign the updated agreement."}</p>
+          <p>Confirming updates the booked return and recalculates the balance immediately. Any customer credit is shown for a separate refund. Use Take Payment afterward. {rental.agreement_signed && 'The signed agreement stays on file. No new signature is needed.'}</p>
         </section>}
         {error && <p role="alert" className="form-error">{error}</p>}
       </div>

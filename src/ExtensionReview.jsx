@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 
-export default function ExtensionReview({ request, rental, packet, vehicles, onClose, onDecide, onReview, onOpen, onUpload, onSend, onRecordSwitch, onCancelApproval, money, formatRentalDate, coverageLabel, useDialogFocus }) {
+export default function ExtensionReview({ request, rental, manualAttempt = false, packet, vehicles, onClose, onDecide, onReview, onOpen, onUpload, onSend, onRecordSwitch, onCancelApproval, money, formatRentalDate, coverageLabel, useDialogFocus }) {
   const ref = useDialogFocus(onClose);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -25,6 +25,9 @@ export default function ExtensionReview({ request, rental, packet, vehicles, onC
         <button type="button" disabled={busy} onClick={onClose} aria-label="Close">×</button>
       </header>
       <div className="rental-amendment-scroll">
+        {manualAttempt && request.status === 'pending' && <p role="alert" className="extension-pending-notice">
+          {sameVehicle ? 'The customer already submitted an extension request.' : 'The customer already submitted a vehicle switch request.'} Please approve or decline it before extending the rental manually.
+        </p>}
         <div className="extension-return"><small>{approved ? 'Approved return' : 'Requested return'} · Eastern</small>
           <strong>{formatRentalDate(request.requested_return_date, request.requested_return_time)}</strong>
         </div>
