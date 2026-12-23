@@ -254,8 +254,3 @@
 .additional-charge-dialog footer { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; width:min(100%,236px); justify-self:end; }
 .additional-charge-dialog footer > button { display:grid; place-items:center; box-sizing:border-box; width:100%; min-height:40px; padding:8px; border-radius:7px; }
 .additional-charge-dialog footer .secondary-btn { background:#fff; color:#202735; border:1px solid #a5adb6; }
-
-.rp-extension { min-width:0; margin:12px 0; padding:12px; border:1px solid #a3c8b2; border-radius:10px; background:#f2faf5; }
-.rp-extension legend { font-weight:800; color:#145235; }
-.rp-extension p { margin:0 0 10px; font-size:14px; line-height:1.4; }
-.rp-extension .row-actions { display:flex; flex-wrap:wrap; gap:8px; }

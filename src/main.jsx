@@ -2349,7 +2349,8 @@ function App() {
       }
     }
     const action = approve
-      ? `Approve the extension for ${customer} through ${formatRentalDate(request?.requested_return_date, request?.requested_return_time)} and send the payment notice to the customer's portal and email? The dates will be held while payment is pending; opted-in SMS delivery will follow.`
+      ? quote ? `Update the return to ${formatRentalDate(request.requested_return_date, request.requested_return_time)} and add the approved amount to the rental balance?`
+      : `Approve the switch for ${customer} through ${formatRentalDate(request?.requested_return_date, request?.requested_return_time)} and send the payment notice to the customer's portal and email? The dates will be held while payment is pending; opted-in SMS delivery will follow.`
       : `Reject this extension request for ${customer}?`;
     if (!window.confirm(`${quote ? `Previous unpaid balance: ${money(quote.previous_balance)}. Added dates: ${money(quote.extension_total)} at ${money(quote.daily_rate)}/day. Total due: ${money(quote.total_due)}. Deposit held separately: ${money(quote.deposit_held)}.\n\n` : ''}${action}`)) return;
     const { data, error } = approve && quote
@@ -2363,10 +2364,12 @@ function App() {
         p_approve: approve,
       });
     if (error) return notify(error.message);
-    setExtensionRequests((current) => current.map((request) =>
-      request.id === id ? { ...request, ...(data || {}), status: approve ? 'approved_pending_payment' : 'rejected' } : request
-    ));
-    notify(approve ? 'Extension approved. The portal payment notice and transactional email were queued; opted-in SMS delivery will follow. The calendar hold is active.' : 'Extension rejected.', 'success');
+    setExtensionRequests(current => current.map(item => item.id === id ? { ...item, ...data } : item));
+    notify(!approve ? 'Request declined.' : data.status === 'approved'
+      ? 'Extension approved. Return date and rental balance updated.'
+      : 'Vehicle switch approved. Payment is pending.', 'success');
+    refreshAfterSavedTask();
+    return true;
   }
 
   async function recordExtensionPayment(id) {
@@ -2394,12 +2397,12 @@ function App() {
   async function cancelApprovedExtension(id) {
     if (!requireStaffPermission('rental.edit', 'cancel rental extensions')) return false;
     const request = extensionRequests.find((item) => item.id === id);
-    if (!window.confirm(`Cancel this approved extension${request?.rentals?.profiles?.full_name ? ` for ${request.rentals.profiles.full_name}` : ''} and release its calendar hold?`)) return;
+    if (!window.confirm(`Cancel this approved extension${request?.rentals?.profiles?.full_name ? ` for ${request.rentals.profiles.full_name}` : ''}${request?.status === 'approved' ? ' and restore the earlier return and balance' : ' and release its calendar hold'}?`)) return;
     const { data, error } = await supabase.rpc('cancel_admin_approved_extension', { p_extension_request_id: id });
     if (error) return notify(error.message);
     setExtensionRequests((current) => current.map((request) => request.id === id ? { ...request, ...data } : request));
     refreshAfterSavedTask();
-    notify('Approved extension cancelled and its calendar hold released.', 'success');
+    notify('Approved extension cancelled.', 'success');
   }
 
   async function addRentalCharge(rentalId, charge) {
@@ -5381,7 +5384,7 @@ function TollsTab({ notify, canCharge, onOpenRental, onChargeCreated }) {
 }
 
 function FleetCalendar({ vehicles, rentals, availabilityBlocks, availabilityBlockForm, setAvailabilityBlockForm, editingAvailabilityBlockId, availabilitySaving, availabilityTypes, createAvailabilityBlock, createAvailabilityPaintBlock, updateAvailabilityBlock, editAvailabilityBlock, deleteAvailabilityBlock }) {
-  const [viewStart, setViewStart] = useState(() => adminBookingDateOffset(0));
+  const [viewStart, setViewStart] = useState(() => formatEasternDateTimeInput(new Date()).slice(0, 10));
   const [canonicalEvents, setCanonicalEvents] = useState([]);
   const [calendarLoading, setCalendarLoading] = useState(true);
   const [vehicleSearch, setVehicleSearch] = useState('');
@@ -5392,6 +5395,19 @@ function FleetCalendar({ vehicles, rentals, availabilityBlocks, availabilityBloc
   const [calendarError, setCalendarError] = useState('');
   const [calendarLastUpdated, setCalendarLastUpdated] = useState(null);
   const vehicleRowRefs = useRef(new Map());
+  const [calendarNow, setCalendarNow] = useState(() => formatEasternDateTimeInput(new Date()));
+  useEffect(() => {
+    let timer;
+    const tick = () => {
+      setCalendarNow(formatEasternDateTimeInput(new Date()));
+      window.clearTimeout(timer);
+      timer = window.setTimeout(tick, 60000 - Date.now() % 60000);
+    };
+    tick();
+    window.addEventListener('focus', tick);
+    return () => { window.clearTimeout(timer); window.removeEventListener('focus', tick); };
+  }, []);
+  const now = new Date(calendarNow);
   const days = calendarDaysFrom(viewStart, 28);
   const viewEnd = days[days.length - 1]?.iso || viewStart;
   const updateBlock = (key, value) => setAvailabilityBlockForm({ ...availabilityBlockForm, [key]: value });
@@ -5601,11 +5617,6 @@ function FleetCalendar({ vehicles, rentals, availabilityBlocks, availabilityBloc
     });
   }
 
-  function handleGraceSegment(segment, dayIso) {
-    setCalendarHint(`Return grace ends at ${formatDateTime(segment.standardAvailableAt)}.`);
-    setPaintRange(null);
-  }
-
   function isPreviewed(vehicleId, dayIso) {
     if (!paintRange || paintRange.vehicleId !== vehicleId) return false;
     const [start, end] = [paintRange.startDate, paintRange.endDate].sort();
@@ -5616,11 +5627,11 @@ function FleetCalendar({ vehicles, rentals, availabilityBlocks, availabilityBloc
     <div className="calendar-toolbar">
       <div>
         <strong>{days[0]?.label} - {days[days.length - 1]?.label}</strong>
-        <span>Live customer bookings, checkout holds, admin bookings, manual blocks, and vehicle status. Times are Eastern; cars that are out stay unavailable until an admin confirms return.</span>
+        <span>Blank time is available. Rentals on the road include two hours after the scheduled return. All times are Eastern.</span>
       </div>
       <div className="calendar-date-navigation">
         <button type="button" className="secondary-btn" onClick={() => moveCalendarDays(-14)} aria-label="Previous two weeks">← 2 weeks</button>
-        <button type="button" className="secondary-btn" onClick={() => setViewStart(adminBookingDateOffset(0))}><CalendarClock size={16}/> Today</button>
+        <button type="button" className="secondary-btn" onClick={() => setViewStart(calendarNow.slice(0, 10))}><CalendarClock size={16}/> Today</button>
         <button type="button" className="secondary-btn" onClick={() => moveCalendarDays(14)} aria-label="Next two weeks">2 weeks →</button>
       </div>
     </div>
@@ -5700,7 +5711,7 @@ function FleetCalendar({ vehicles, rentals, availabilityBlocks, availabilityBloc
             </div>
             {days.map((day) => {
               const segments = vehicleBlocked ? [] : buildCalendarDaySegments({
-                rentals: vehicleRentals,
+                rentals: vehicleRentals, now,
                 blocks: vehicleBlocks,
                 dayIso: day.iso,
                 vehicleId: vehicle.id,
@@ -5746,21 +5757,16 @@ function FleetCalendar({ vehicles, rentals, availabilityBlocks, availabilityBloc
                   className={`calendar-time-segment ${segment.kind}`}
                   key={segment.id}
                   title={segment.title}
-                  aria-label={segment.kind === 'possession'
-                    ? `Return grace ends at ${formatDateTime(segment.standardAvailableAt)}.`
-                    : segment.kind === 'manual-block' && !MANUAL_CALENDAR_BLOCK_TYPES.has(String(segment.item?.block_type || '').toLowerCase())
-                      ? `${segment.label}. System controlled.`
-                      : `${segment.label}. Click to edit.`}
+                  aria-label={segment.kind === 'available' ? segment.label : segment.title}
                   style={{ left: `${segment.left}%`, width: `${segment.width}%`, backgroundColor: segment.color }}
                   onMouseDown={(event) => {
                     event.stopPropagation();
                     if (segment.kind === 'rental') blockedRentalHint(segment.item);
                     else if (segment.kind === 'available') openAvailableWindow(segment, day.iso);
-                    else if (segment.kind === 'possession') handleGraceSegment(segment, day.iso);
                     else openBlockEdit(segment.item);
                   }}
                 >
-                  <span>{segment.label}</span>
+                  {segment.kind !== 'available' && <span>{segment.label}</span>}
                 </button>)}
                 {vehicleBlocked && <span>{prettyVehicleStatus(vehicle.status)}</span>}
               </div>;
@@ -8561,6 +8567,7 @@ function rentalActivityDescription(event) {
     admin_local_payment_recorded: 'Rental payment completed',
     admin_external_rental_charge_payment_recorded: `${payload.charge_name || 'Rental charge'} payment completed`,
     stripe_rental_payment_recorded: 'Rental payment completed',
+    rental_extension_approved: 'Rental extension approved',
     rental_extension_approved_pending_payment: 'Rental extension approved',
     admin_rental_extension_revised: `Admin revised extension through ${formatRentalDate(payload.return_date, payload.return_time)} · ${money(payload.total_delta)} adjustment · ${payload.reason || ''}`,
     deposit_applied_to_charges: `${money(payload.applied ?? payload.applied_to_charges)} paid from deposit · ${money(payload.remaining ?? payload.refund_remaining)} remains · ${payload.reason || ''}`,
@@ -8599,7 +8606,7 @@ function RentalActivityTimeline({ events = [] }) {
 }
 
 function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff, onReturnUndone, onRentalRemoved, summaryOnly = false, summary = {}, onRequestDetails, onRequestAction, initialAction, initiallyExpanded = false, onCloseDetails, onOpenReviewedRentalArchive, onInteract, refreshing = false, reviewedDepositApplied, rental, showNeedsActionSummary = false, rentalPayments = [], updateRentalStatus, updateRentalPaymentDeadline, restoreCancelledRental, completeRentalReturn, releaseSecurityDeposit, refundRentalPayment, adjustExternalRentalPayment, externalPaymentActions = [], rentalRefunds = [], recordLocalDepositRelease, depositAllocations = [], recordTestPayment, recordExtensionPayment, cancelApprovedExtension, extensionRequests = [], emergencyExceptions = [], emergencyAuthorized, activateRentalWithEmergencyException, addEmergencyExceptionScope, resolveEmergencyExceptionScope, vehicles = [], reports = [], decideExtension, sendManualReminder, detailed, rentalDocuments = [], allDocuments = [], openDocument, markDocument, deleteDocument, rentalCharges = [], serviceFees = [], addRentalCharge, changeAdditionalCharge, waiveRentalCharge, chargeRentalSavedCard, recordExternalRentalCharge, recordExternalTollPayment, previewRentalAmendment, applyRentalAmendment, previewManualRentalDiscount, applyManualRentalDiscount, emailTemplates = [], smsTemplates = [], notify, sendBookingCompletionLink, uploadAdminBookingDocument, createAdminPaymentLink, createManualStripePaymentLink, stepCompletions = [], completeAdminRentalStep, signAdminRentalAgreement }) {
-  const [paymentExtensionId, setPaymentExtensionId] = useState(null);
+
   const [receivePaymentOpen, setReceivePaymentOpen] = useState(false);
   const [receivePaymentTab,setReceivePaymentTab]=useState('external');
   const flexiblePaymentsEnabled = import.meta.env.VITE_FLEXIBLE_PAYMENTS === 'true';
@@ -8609,7 +8616,7 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
   const [flexibleReadError, setFlexibleReadError] = useState('');
   const pendingPayment = flexibleState?.receipts?.find(receipt => receipt.status === 'pending');
   const hasPendingPayment = Boolean(pendingPayment || (!flexibleState && rental.pending_external_payment_id));
-  function openReceivePayment(ids = [], tab = pendingPayment?.funding_kind === 'stripe' ? 'stripe' : 'external', extensionId = null) { setPaymentExtensionId(extensionId); setReceivePaymentTab(tab); setReceiveChargeIds(ids); setReceivePaymentOpen(true); }
+  function openReceivePayment(ids = [], tab = pendingPayment?.funding_kind === 'stripe' ? 'stripe' : 'external') { setReceivePaymentTab(tab); setReceiveChargeIds(ids); setReceivePaymentOpen(true); }
   function openPaymentStep() {
     setDetailsExpanded(true);
     window.requestAnimationFrame(() => document.getElementById(`take-payment-${rental.id}`)?.focus());
@@ -8675,11 +8682,6 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
   const runCardAction = (action, run) => summaryOnly ? onRequestAction?.(action) : run();
   useEffect(() => {
     if (summaryOnly || !initialAction) return;
-    if (initialAction.startsWith('deny-extension:')) {
-      const id = initialAction.slice('deny-extension:'.length);
-      if (extensionRequests.some(item => item.id === id && item.rental_id === rental.id && item.status === 'pending')) decideExtension(id, false);
-      return;
-    }
     if (initialAction.startsWith('extension:')) {
       setReviewRequestId(initialAction.slice('extension:'.length));
       return;
@@ -8775,7 +8777,7 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
     (summaryOnly || !archive.original || archive.original.agreement_snapshot === rental.agreement_snapshot) ? archive : null
   const progressSteps = getRentalProgressSteps({...checklistRental, originalSignedAt:savedOriginal?.original?.signed_at}, documentsForProgress, rental.merchant_id ? new Set() : emergencyScopeSet, rental.merchant_id ? new Set() : completionScopeSet);
   const rentalExtensions = extensionRequests.filter((request) => request.rental_id === rental.id || request.rentals?.id === rental.id);
-  const reviewRequest = rentalExtensions.find(request => request.id === reviewRequestId && ['pending','approved_pending_payment'].includes(request.status));
+  const reviewRequest = rentalExtensions.find(request => request.id === reviewRequestId && ['pending','approved_pending_payment','approved'].includes(request.status));
   const extensionInsuranceRequest = rentalExtensions.find((request) => request.id === extensionInsuranceRequestId);
   const extensionAttention = [...rentalExtensions]
     .filter((request) => ['pending', 'approved_pending_payment'].includes(String(request.status || '').toLowerCase()))
@@ -8911,33 +8913,13 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
     : baseAdminState;
   const nextAdminStep = progressSteps.find((step) => !step.complete && step.adminAction);
   const openRentalReports = rentalReports.filter((report) => ['open', 'pending', 'new'].includes(String(report.status || 'open').toLowerCase()));
-  // The approved quote is collectible separately until activation folds it into rent.
-  const approvedExtensionDue = extensionAttention?.status === 'approved_pending_payment'
+  // Only vehicle switches and legacy holds have a separate amount.
+  const legacyChangeDue = extensionAttention?.status === 'approved_pending_payment'
     && extensionAttention.payment_status !== 'paid'
     && (!extensionAttention.payment_due_at || Date.parse(extensionAttention.payment_due_at) > Date.now())
     ? Number(extensionAttention.extension_total_amount || 0) : 0;
-  const displayedDue = balanceDue + approvedExtensionDue;
+  const displayedDue = balanceDue + legacyChangeDue;
   const extensionInsuranceAttention = extensionAttention ? latestInsurancePacket(rentalDocuments, extensionAttention.id) : null;
-  async function openExtensionStripe(request) {
-    const win = window.open('about:blank', '_blank');
-    if (!win) throw Error('Allow pop-ups to open Stripe Checkout.');
-    win.opener = null;
-    try {
-      const url = await createManualStripePaymentLink({ rental, extension: request });
-      if (!isStripeCheckout(url)) throw Error('Unable to open Stripe Checkout.');
-      win.location.replace(url);
-    } catch (error) {
-      win.close();
-      throw error;
-    }
-  }
-  const extensionOnly = Boolean(paymentExtensionId && !hasPendingPayment);
-  const extensionPayment = extensionAttention?.status === 'approved_pending_payment' && (!paymentExtensionId || paymentExtensionId === extensionAttention.id)
-    ? tab => <ExtensionCollection key={extensionAttention.id} request={extensionAttention} tab={tab} focused={extensionOnly}
-        onOpen={() => openExtensionStripe(extensionAttention)}
-        onRecord={async () => { if (await recordExtensionPayment(extensionAttention.id)) setReceivePaymentOpen(false); }}
-        onReview={() => { setReceivePaymentOpen(false); setReviewRequestId(extensionAttention.id); }} />
-    : null;
   const incompleteSteps = rentalStillNeedsPickupClearance(rental.status)
     ? progressSteps.filter((step) => !step.complete && !step.bypassed && step.key !== 'ready')
     : [];
@@ -9035,11 +9017,9 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
           {detailed && rental.status !== 'cancelled' && !tripStartIsLocked(rental) && <button type="button" onClick={() => runCardAction('edit', () => setEditRentalOpen(true))}><Pencil size={14}/> Edit</button>}
           {detailed && previewRentalAmendment && applyRentalAmendment && requiresPhysicalReturnLock(rental) && <button type="button" onClick={() => runCardAction('swap', () => setSwapOpen(true))}><Car size={14}/> Swap vehicle</button>}
           {extensionAttention && <button type="button" className="approve" onClick={() => runCardAction('extension:' + extensionAttention.id, () => setReviewRequestId(extensionAttention.id))}>
-            <CalendarClock size={14}/> {extensionAttention.status === 'pending' ? 'Approve extension' : 'Extension payment'}
+            <CalendarClock size={14}/> {extensionAttention.status === 'pending' ? 'Review extension' : 'Review trip change'}
           </button>}
-          {extensionAttention?.status === 'pending' && <button type="button" className="reject"
-            onClick={() => runCardAction('deny-extension:' + extensionAttention.id, () => decideExtension(extensionAttention.id, false))}>Deny</button>}
-          {detailed && !extensionAttention && previewRentalAmendment && applyRentalAmendment && ['active', 'rented', 'overdue'].includes(rental.status) && !rental.inspection_completed_at && <button type="button" onClick={() => runCardAction('extend', () => setExtensionOpen(true))}><CalendarClock size={14}/> Extend rental</button>}
+          {detailed && previewRentalAmendment && applyRentalAmendment && ['active', 'rented', 'overdue'].includes(rental.status) && !rental.inspection_completed_at && <button type="button" onClick={() => extensionAttention ? runCardAction('extension:' + extensionAttention.id, () => setReviewRequestId(extensionAttention.id)) : runCardAction('extend', () => setExtensionOpen(true))}><CalendarClock size={14}/> Extend rental</button>}
           <button type="button" onClick={() => runCardAction('documents', () => setAdminStepScope('agreement'))}><FileSignature size={14}/> Documents</button>
           <button type="button" onClick={() => runCardAction('contact', () => setContactModal({ charge: null, initialTemplateKey: rental.agreement_signed ? '' : 'manual_agreement_signature_required' }))}><MessageCircle size={14}/> Contact</button>
           <details className="rental-overflow-menu">
@@ -9084,7 +9064,7 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
 
     {receivePaymentOpen && flexiblePaymentsEnabled && rental.pending_external_payment_id && !flexibleState && <RentalReceiptDialog title="Checking unfinished payment" onClose={() => setReceivePaymentOpen(false)}>{flexibleReadError ? <><p role="alert">{flexibleReadError}</p><button type="button" onClick={refreshFlexibleState}>Retry</button></> : <p role="status">Loading the saved payment…</p>}</RentalReceiptDialog>}
     {receivePaymentOpen && (!flexiblePaymentsEnabled || !rental.pending_external_payment_id || flexibleState) && (flexiblePaymentsEnabled && (!rental.pending_external_payment_id || flexibleState?.receipts?.some(r => r.id === rental.pending_external_payment_id && r.allocation_version === 2))
-      ? <FlexibleReceivePayment initialTab={receivePaymentTab} extensionPayment={extensionPayment} extensionOnly={extensionOnly} protectedDeposit={['held','adjustment_refund_due','release_pending','released','transferred'].includes(String(rental.deposit_status||'').toLowerCase())?0:Number(rental.security_deposit||0)}
+      ? <FlexibleReceivePayment initialTab={receivePaymentTab} protectedDeposit={['held','adjustment_refund_due','release_pending','released','transferred'].includes(String(rental.deposit_status||'').toLowerCase())?0:Number(rental.security_deposit||0)}
       onStripeOpen={async target => {if(target.id==='rental')return createAdminPaymentLink(rental,'open',target.amount);const win=window.open('about:blank','_blank');if(!win)throw Error('Allow pop-ups to open Stripe checkout.');win.opener=null;try{const url=await createManualStripePaymentLink({rental,charge:target.charge});win.location.replace(url);}catch(e){win.close();throw e;}}}
       onStripeSavedCard={chargeRentalSavedCard ? target=>target.id==='rental' ? createAdminPaymentLink(rental,'saved',target.amount) : chargeRentalSavedCard({...target.charge,total_amount:target.amount}) : null}
       stripeTargets={[
@@ -9093,7 +9073,7 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
       ]} onStripeCreate={createAdminPaymentLink || createManualStripePaymentLink ? async target => target.id==='rental' ? createAdminPaymentLink(rental,'link',target.amount) : createManualStripePaymentLink({rental,charge:target.charge}) : null}
       onStripeEmail={(target,url,channel) => {setReceivePaymentOpen(false);setContactModal({charge:target.charge||null,rentalBalance:Boolean(target.rentalBalance),stripeUrl:url,paymentReceiptId:target.paymentReceiptId,paymentAmount:target.amount,preferredChannel:channel,initialTemplateKey:'manual_payment_due'});}}
  client={supabase} rental={rental} charges={rentalCharges} rentalDue={invoiceBalanceDue} initialChargeIds={receiveChargeIds} canCollectRent={Boolean(recordTestPayment)} canManageCharges={Boolean(recordExternalRentalCharge)} onRecord={async (...args) => { const result = await recordExternalTollPayment(...args); await refreshFlexibleState(); return result; }} onClose={() => { setReceivePaymentOpen(false); void refreshFlexibleState(); }}/>
-       : <ReceivePayment initialTab={receivePaymentTab} extensionPayment={extensionPayment} extensionOnly={extensionOnly} protectedDeposit={['held','adjustment_refund_due','release_pending','released','transferred'].includes(String(rental.deposit_status||'').toLowerCase())?0:Number(rental.security_deposit||0)}
+       : <ReceivePayment initialTab={receivePaymentTab} protectedDeposit={['held','adjustment_refund_due','release_pending','released','transferred'].includes(String(rental.deposit_status||'').toLowerCase())?0:Number(rental.security_deposit||0)}
       onStripeOpen={async target => {if(target.id==='rental')return createAdminPaymentLink(rental,'open',target.amount);const win=window.open('about:blank','_blank');if(!win)throw Error('Allow pop-ups to open Stripe checkout.');win.opener=null;try{const url=await createManualStripePaymentLink({rental,charge:target.charge});win.location.replace(url);}catch(e){win.close();throw e;}}}
       onStripeSavedCard={chargeRentalSavedCard ? target=>target.id==='rental' ? createAdminPaymentLink(rental,'saved',target.amount) : chargeRentalSavedCard({...target.charge,total_amount:target.amount}) : null}
       stripeTargets={[
@@ -9122,7 +9102,7 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
     <RentalPaymentToolbar transfer={transferWorkspace}>
       {(depositReviewRequired || rental.status === 'completed') && releaseSecurityDeposit && <button type="button" className="approve" onClick={() => setDepositReviewOpen(true)}><DollarSign size={15}/> Return deposit &amp; credit</button>}
 
-      {(rental.status === 'completed' || flexiblePaymentsEnabled || import.meta.env.VITE_UNIFIED_EXTERNAL_PAYMENTS === 'true' || rental.pending_external_payment_id) && recordExternalTollPayment && rental.status !== 'cancelled' && <button type="button" id={`take-payment-${rental.id}`} className="approve" onClick={() => approvedExtensionDue && !hasPendingPayment ? openReceivePayment([], 'stripe') : openReceivePayment()}>{hasPendingPayment ? 'Resume Payment' : 'Take Payment'}</button>}
+      {(rental.status === 'completed' || flexiblePaymentsEnabled || import.meta.env.VITE_UNIFIED_EXTERNAL_PAYMENTS === 'true' || rental.pending_external_payment_id) && recordExternalTollPayment && rental.status !== 'cancelled' && <button type="button" id={`take-payment-${rental.id}`} className="approve" onClick={() => openReceivePayment()}>{hasPendingPayment ? 'Resume Payment' : 'Take Payment'}</button>}
       {applyManualRentalDiscount && rental.status !== 'cancelled' && <button type="button" onClick={() => setDiscountModalOpen(true)}><Tag size={15}/> Add Discount</button>}
       <button type="button" onClick={() => { setDetailsExpanded(true); setPaymentBrowserOpen(true); }}><Pencil size={15}/> Edit Payment Details</button>
     </RentalPaymentToolbar>
@@ -9202,17 +9182,17 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
 
       <aside className="rental-card-financial" aria-labelledby={`rental-finances-${rental.id}`}>
         <div className="rental-card-section-heading"><div><small>Financial control</small><h4 id={`rental-finances-${rental.id}`}>Payment Summary</h4></div><span className={displayedDue > 0 ? 'balance-due' : 'balance-clear'}>{cancelledBeforePickup ? (rental.deposit_status === 'released' ? 'Refunded' : 'Deposit refund outstanding') : displayedDue > 0 ? `${money(displayedDue)} due` : 'Paid'}</span></div>
-        <dl className="rental-card-compact-summary"><dt className="summary-balance">Balance due</dt><dd className="summary-balance">{money(displayedDue)}</dd><dt>Rental outstanding</dt><dd>{money(rentalOnlyBalanceDue)}</dd>{depositBalanceDue > 0 && <><dt>Security deposit still needed</dt><dd>{money(depositBalanceDue)}</dd></>}{approvedExtensionDue > 0 && <><dt>Approved extension</dt><dd>{money(approvedExtensionDue)}</dd></>}<dt>Additional charges outstanding</dt><dd>{money(outstandingAdditionalCharges)}</dd>{(flexiblePaymentsEnabled || flexibleState) && <><dt>Available customer credit</dt><dd>{flexibleReadError ? 'Unavailable — retry' : flexibleState ? money(flexibleState.availableCreditCents / 100) : 'Loading…'}</dd></>}<dt>Security deposit held</dt><dd>{money(depositHeldAmount)}</dd>{rental.damage_deposit_hold&&<><dt>Deposit kept · reviewed</dt><dd>{rental.deposit_review_note||'Open case in Damage & Incident Cases'}</dd></>}</dl>
+        <dl className="rental-card-compact-summary"><dt className="summary-balance">Balance due</dt><dd className="summary-balance">{money(displayedDue)}</dd><dt>Rental outstanding</dt><dd>{money(rentalOnlyBalanceDue)}</dd>{depositBalanceDue > 0 && <><dt>Security deposit still needed</dt><dd>{money(depositBalanceDue)}</dd></>}{legacyChangeDue > 0 && <><dt>Approved extension</dt><dd>{money(legacyChangeDue)}</dd></>}<dt>Additional charges outstanding</dt><dd>{money(outstandingAdditionalCharges)}</dd>{(flexiblePaymentsEnabled || flexibleState) && <><dt>Available customer credit</dt><dd>{flexibleReadError ? 'Unavailable — retry' : flexibleState ? money(flexibleState.availableCreditCents / 100) : 'Loading…'}</dd></>}<dt>Security deposit held</dt><dd>{money(depositHeldAmount)}</dd>{rental.damage_deposit_hold&&<><dt>Deposit kept · reviewed</dt><dd>{rental.deposit_review_note||'Open case in Damage & Incident Cases'}</dd></>}</dl>
         <section className="rental-accounting-breakdown" aria-label="Full accounting breakdown"><h4>Full accounting breakdown</h4><dl className="rental-payment-lines">
           {Number(rental.manual_discount_amount || 0) > 0 && <><dt>Rental before discount</dt><dd>{money(rental.pre_manual_discount_rental_total)}</dd><dt className="discount-line">Manual discount ({manualDiscountDescriptor(rental)})</dt><dd className="discount-line">−{money(rental.manual_discount_amount)}</dd></>}
           <dt><strong>{Number(rental.manual_discount_amount || 0) > 0 ? 'Rental after discount' : 'Rental'}</strong></dt><dd><strong>{money(rental.rental_total)}</strong></dd>
           <dt>Tax{taxRateSuffix(rental.contract_sales_tax_rate) || ' (rate not recorded)'}</dt><dd>{money(rental.tax_amount || 0)}</dd>
           {Number(rental.service_fee_total || 0) > 0 && <><dt>Booking fees</dt><dd>{money(rental.service_fee_total)}</dd></>}
           <dt>Refundable security deposit</dt><dd>{money(rental.security_deposit)}</dd>
-          {approvedExtensionDue > 0 && <><dt>Approved extension including tax</dt><dd>{money(approvedExtensionDue)}</dd></>}
+          {legacyChangeDue > 0 && <><dt>Approved extension including tax</dt><dd>{money(legacyChangeDue)}</dd></>}
           <dt>Additional charges</dt><dd>{money(additionalChargeTotal)}</dd>
           {cancellationCredit > 0 && <><dt>Cancellation credit — booking cancelled before pickup</dt><dd>−{money(cancellationCredit)}</dd></>}
-          <dt className="total-line">Total charges, including deposit</dt><dd className="total-line">{money(currentInvoiceTotal + additionalChargeTotal + approvedExtensionDue)}</dd>
+          <dt className="total-line">Total charges, including deposit</dt><dd className="total-line">{money(currentInvoiceTotal + additionalChargeTotal + legacyChangeDue)}</dd>
           <dt>Net booking payments received</dt><dd>−{money(Math.max(0, paidAmount - depositAppliedToRental))}</dd>
           <dt>Additional-charge payments received</dt><dd>−{money(additionalPaymentsReceived)}</dd>
           {depositAppliedToCharges + depositAppliedToRental > 0 && <><dt>Paid from security deposit</dt><dd>−{money(depositAppliedToCharges + depositAppliedToRental)}</dd></>}
@@ -9229,7 +9209,7 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
         {Number(rental.manual_discount_amount || 0) > 0 && <small className="manual-discount-note"><Tag size={13}/> Reservation-only adjustment • {money(Number(rental.manual_discount_amount || 0) + Number(rental.manual_discount_tax_savings || 0))} total savings</small>}
         {displayedDue > 0.005 && <div className="rental-balance-callout"><CreditCard size={17}/><span>
           <strong>{money(displayedDue)} total outstanding</strong>
-          <small>{money(rentalOnlyBalanceDue)} rental{depositBalanceDue > 0 ? ` · ${money(depositBalanceDue)} deposit` : ''} · {money(outstandingAdditionalCharges)} additional charges{approvedExtensionDue > 0 && ` · ${money(approvedExtensionDue)} extension`}</small>
+          <small>{money(rentalOnlyBalanceDue)} rental{depositBalanceDue > 0 ? ` · ${money(depositBalanceDue)} deposit` : ''} · {money(outstandingAdditionalCharges)} additional charges{legacyChangeDue > 0 && ` · ${money(legacyChangeDue)} extension`}</small>
           {!cancellationDepositFlow && ['held', 'adjustment_refund_due'].includes(rental.deposit_status) && <small>Settle this balance before returning the deposit.{depositSettlement ? ' You can apply charges to the deposit and refund the remainder.' : ''}</small>}
         </span></div>}
         {rental.payment_status !== 'paid' && rental.payment_due_at && <small className={`payment-deadline ${new Date(rental.payment_due_at).getTime() <= Date.now() ? 'expired' : ''}`}><Clock size={13}/> Due {new Date(rental.payment_due_at).toLocaleString()}</small>}
@@ -9380,12 +9360,17 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
       {reviewRequest && createPortal(<ExtensionReview key={reviewRequest.id} request={reviewRequest} rental={rental}
         packet={latestInsurancePacket(rentalDocuments, reviewRequest.id)} vehicles={vehicles}
         money={money} formatRentalDate={formatRentalDate} coverageLabel={insuranceCoverageLabel} useDialogFocus={useDialogFocus}
-        onClose={() => setReviewRequestId(null)} onDecide={(approve, rate) => decideExtension(reviewRequest.id, approve, rate)}
+        onClose={() => setReviewRequestId(null)} onDecide={async (approve, rate) => {
+          if (await decideExtension(reviewRequest.id, approve, rate)) {
+            setReviewRequestId(null);
+            setDetailsExpanded(true);
+          }
+        }}
         onOpen={openDocument} onReview={markDocument}
         onUpload={uploadAdminBookingDocument ? () => { setReviewRequestId(null); setExtensionInsuranceRequestId(reviewRequest.id); } : null}
         onSend={() => { setReviewRequestId(null); setContactModal({ extension: reviewRequest }); }}
-        onTakePayment={() => { setReviewRequestId(null); openReceivePayment([], 'stripe', reviewRequest.id); }}
-        onCancelApproval={() => cancelApprovedExtension(reviewRequest.id)}
+        onRecordSwitch={recordExtensionPayment ? () => recordExtensionPayment(reviewRequest.id) : null}
+        onCancelApproval={cancelApprovedExtension && (reviewRequest.status !== 'approved' || (invoiceBalanceDue >= Number(reviewRequest.extension_total_amount) && rental.return_date === reviewRequest.requested_return_date && rental.return_time === reviewRequest.requested_return_time)) ? () => cancelApprovedExtension(reviewRequest.id) : null}
       />, document.body)}
       {extensionOpen && createPortal(<AdminRentalExtensionModal rental={rental} onPreview={previewRentalAmendment} onApply={applyRentalAmendment} onCancel={() => { setExtensionOpen(false); setDetailsExpanded(true); }} />, document.body)}
       {editRentalOpen && createPortal(<RentalAmendmentModal
@@ -9447,24 +9432,6 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
         onClose={() => setNeedsActionModalOpen(false)}
       />}
   </fieldset></article>;
-}
-
-function ExtensionCollection({ request, tab, focused, onOpen, onRecord, onReview }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const stripe = tab === 'stripe';
-  const expired = request.payment_due_at && Date.parse(request.payment_due_at) <= Date.now();
-  return <>
-    <legend>Approved extension · {money(request.extension_total_amount)}</legend>
-    <p>Through {formatRentalDate(request.requested_return_date, request.requested_return_time)}{!focused && ' · Collected separately from the balance below'}</p>
-    {expired && stripe ? <button type="button" onClick={onReview}>Review expired extension</button> :
-      <button type="button" className="approve" disabled={busy} onClick={async () => {
-        setBusy(true);
-        setError('');
-        try { await (stripe ? onOpen() : onRecord()); } catch (e) { setError(e.message); } finally { setBusy(false); }
-      }}>{stripe ? 'Pay extension with Stripe' : 'Record external payment'}</button>}
-    {error && <p role="alert">{error}</p>}
-  </>;
 }
 
 function NeedsActionWarningModal({ rentalId, vehicleName, customerName, reasons = [], onClose }) {
@@ -11846,7 +11813,7 @@ function RequirementList({ requirements = [] }) {
 
 function RentalExtensionActions({ onReviewRequest, requests = [], documents = [], vehicles = [], openDocument, markDocument, onManageInsurance }) {
   const activeRequests = requests
-    .filter((request) => ['pending', 'approved_pending_payment', 'activated', 'rejected', 'cancelled'].includes(request.status))
+    .filter((request) => ['pending', 'approved_pending_payment', 'approved', 'activated', 'rejected', 'cancelled'].includes(request.status))
     .sort((a, b) => new Date(b.updated_at || b.created_at || 0) - new Date(a.updated_at || a.created_at || 0));
 
   if (!activeRequests.length) return null;
@@ -11865,7 +11832,7 @@ function RentalExtensionActions({ onReviewRequest, requests = [], documents = []
         ? formatRentalDate(request.original_return_date, request.original_return_time)
         : 'the previous return time';
       const requestedReturn = formatRentalDate(request.requested_return_date, request.requested_return_time);
-      const statusLabel = status === 'pending'
+      const statusLabel = status === 'approved' ? 'Approved' : status === 'pending'
         ? 'Awaiting approval'
         : status === 'approved_pending_payment'
           ? 'Approved — payment due'
@@ -11874,7 +11841,7 @@ function RentalExtensionActions({ onReviewRequest, requests = [], documents = []
             : status === 'cancelled'
               ? 'Cancelled'
               : 'Rejected';
-      const paymentSummary = paymentPaid
+      const paymentSummary = status === 'approved' ? `${money(amount)} added to rental balance` : paymentPaid
         ? `${money(amount)} paid${request.payment_provider ? ` via ${prettyStatus(request.payment_provider)}` : ''}${request.paid_at ? ` on ${new Date(request.paid_at).toLocaleString()}` : ''}`
         : status === 'approved_pending_payment'
           ? `${money(amount)} due${request.payment_due_at ? ` by ${new Date(request.payment_due_at).toLocaleString()}` : ''}`
@@ -11900,9 +11867,9 @@ function RentalExtensionActions({ onReviewRequest, requests = [], documents = []
           {request.customer_note && <small>Note: {request.customer_note}</small>}
         </div>
         <div className="extension-history-actions">
-          {['pending','approved_pending_payment'].includes(status)
+          {['pending','approved_pending_payment','approved'].includes(status)
             ? <button type="button" className="approve" onClick={() => onReviewRequest(request.id)}>
-                {status === 'pending' ? 'Review extension' : 'Manage extension payment'}
+                {status === 'approved' ? 'View approval' : status === 'pending' ? 'Review extension' : 'Manage extension payment'}
               </button>
             : <>
           {onManageInsurance && ['pending', 'approved_pending_payment', 'activated'].includes(status) && <button type="button" className={!extensionInsurance ? 'approve' : ''} onClick={() => onManageInsurance(request)}><Upload size={14}/> {extensionInsurance ? 'Replace Extension Insurance' : 'Add Extension Insurance'}</button>}
@@ -13045,7 +13012,7 @@ function calendarManualBlockLabel(block, dayIso) {
   if (dayIso === block.start_date) return `${block.start_time || '12:00 AM'}–${endTime}`;
   return ['reserved', 'on_road'].includes(blockType) ? `Due ${endTime}` : `Until ${endTime}`;
 }
-function buildCalendarDaySegments({ rentals = [], blocks = [], dayIso, vehicleId, availabilityTypes = DEFAULT_AVAILABILITY_TYPES }) {
+function buildCalendarDaySegments({ now = new Date(), rentals = [], blocks = [], dayIso, vehicleId, availabilityTypes = DEFAULT_AVAILABILITY_TYPES }) {
   const dayStart = parseRentMeCtDateTime(dayIso, '12:00 AM');
   if (!dayStart) return [];
   const nextDayStart = new Date(dayStart);
@@ -13067,34 +13034,20 @@ function buildCalendarDaySegments({ rentals = [], blocks = [], dayIso, vehicleId
     if (!start || !bookedEnd || !blockedUntil) return [];
     const type = rentalStatusToAvailabilityType(rental.status);
     const color = availabilityTypes[type]?.color || DEFAULT_AVAILABILITY_TYPES[type]?.color;
-    const title = `${rental.profiles?.full_name || 'Client'} - ${prettyStatus(rental.status)}. Booked ${formatRentalDate(rental.pickup_date, rental.pickup_time)} to ${formatRentalDate(rental.return_date, rental.return_time)}. ${'Reserved through ' + formatDateTime(blockedUntil) + '.'}`;
-    const segments = [];
-    if (start < nextDayStart && bookedEnd > dayStart) {
-      segments.push({
-        id: `rental-${rental.id}`,
-        kind: 'rental',
-        item: rental,
-        ...toSegmentPosition(start, bookedEnd),
-        color,
-        label: calendarBlockLabel(rental, dayIso),
-        title,
-      });
-    }
-    if (blockedUntil > bookedEnd && bookedEnd < nextDayStart && blockedUntil > dayStart) {
-      segments.push({
-        id: `rental-possession-${rental.id}`,
-        kind: 'possession',
-        sourceKind: 'rental',
-        item: rental,
-        dueAt: bookedEnd,
-        standardAvailableAt: blockedUntil,
-        ...toSegmentPosition(bookedEnd, blockedUntil),
-        color: '#f4c95d',
-        label: 'Grace',
-        title: `Return grace until ${formatDateTime(blockedUntil)}.`,
-      });
-    }
-    return segments;
+    const title = `${rental.profiles?.full_name || 'Client'} - ${prettyStatus(rental.status)}. Booked ${formatRentalDate(rental.pickup_date, rental.pickup_time)} to ${formatRentalDate(rental.return_date, rental.return_time)}. Reserved until ${formatDateTime(blockedUntil)}.`;
+    if (start >= nextDayStart || blockedUntil <= dayStart) return [];
+    // Show the booked period and turnaround as one interval. Once the
+    // turnaround ends, clear today's elapsed trip but retain prior history.
+    if (blockedUntil > bookedEnd && now >= blockedUntil && now < nextDayStart) return [];
+    return [{
+      id: `rental-${rental.id}`,
+      kind: 'rental',
+      item: rental,
+      ...toSegmentPosition(start, blockedUntil),
+      color,
+      label: bookedEnd <= dayStart ? '' : calendarBlockLabel(rental, dayIso),
+      title,
+    }];
   });
 
   const blockSegments = blocks.flatMap((block) => {
@@ -13152,7 +13105,7 @@ function buildAvailableCalendarSegment({ dayIso, vehicleId, left, width, index }
     width,
     startTime,
     endTime,
-    color: '#eef8f1',
+    color: 'transparent',
     label,
     title: `${label}. Select a calendar color, then click here to apply it to this time window.`,
   };
@@ -13258,7 +13211,7 @@ function buildOperationsQueue({ rentals, documents, messages, reports, extension
         const nextRisk = nextRental
           ? ` NEXT BOOKING AT RISK: ${formatRentalDate(nextRental.pickup_date, nextRental.pickup_time)}.`
           : '';
-        items.push({ id: `overdue-${rental.id}`, bucket: 'return_attention', severity: 'critical', title: 'Late return — awaiting admin return', subtitle: `${customer} • ${vehicle}`, detail: `Due ${formatRentalDate(rental.return_date, rental.return_time)}. Inspect the car before the next pickup. No automatic late charge.${nextRisk}`, rental });
+        items.push({ id: `overdue-${rental.id}`, bucket: 'return_attention', severity: 'critical', title: 'Overdue return', subtitle: `${customer} • ${vehicle}`, detail: `Due ${formatRentalDate(rental.return_date, rental.return_time)}. Inspect the car before the next pickup. No automatic late charge.${nextRisk}`, rental });
       } else if (isDueSoon(rental.return_date, rental.return_time)) {
         items.push({ id: `due-${rental.id}`, bucket: 'return_attention', severity: 'warning', title: 'Return due soon', subtitle: `${customer} • ${vehicle}`, detail: `Due ${formatRentalDate(rental.return_date, rental.return_time)}`, rental });
       }

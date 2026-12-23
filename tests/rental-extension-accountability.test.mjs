@@ -29,8 +29,8 @@ test('extension history explains when the canonical rental changes', () => {
   assert.match(source, /The rental has been updated/);
   assert.match(source, /Manage extension payment/);
   const review = readFileSync(new URL('../src/ExtensionReview.jsx', import.meta.url), 'utf8');
-  assert.match(review, /Take Payment/);
-  assert.match(source, /Record external payment/);
+  assert.doesNotMatch(review, /Take Payment/);
+  assert.match(source, /added to rental balance/);
   assert.match(review, /Send payment link/);
   assert.match(review, /Cancel approved extension/);
 });
