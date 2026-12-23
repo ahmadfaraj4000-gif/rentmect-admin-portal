@@ -12,7 +12,7 @@ import { tripStartIsLocked } from '../src/lib/rentalTripStart.js';
 const source = readFileSync(new URL('../src/main.jsx', import.meta.url), 'utf8');
 const component = source.slice(source.indexOf('function AdminRentalExtensionModal('), source.indexOf('function VehicleSwapModal('));
 const transformed = await transformWithOxc(`${component}\nAdminRentalExtensionModal;`, 'extension.jsx', { jsx: { runtime: 'classic' } });
-const rental = { id:'rental', vehicle_id:'audi', pickup_date:'2026-09-17', return_date:'2026-10-04', return_time:'9:00 AM', status:'active', vehicles:{name:'Audi',daily_rate:69} };
+const rental = { agreement_signed:true, agreement_version:'older-contract', id:'rental', vehicle_id:'audi', pickup_date:'2026-09-17', return_date:'2026-10-04', return_time:'9:00 AM', status:'active', vehicles:{name:'Audi',daily_rate:69} };
 const quote = { revision:'reviewed', starts_at:'2026-10-04T13:00:00Z', ends_at:'2026-10-08T13:00:00Z', daily_rate:49,
   extension_days:4, previous_balance:156.33, extension_total:208.45, total_due:364.78, deposit_held:300 };
 const helpers = { rentalDayShortcut, React, supabase: {}, parseBookingDateTime: () => new Date('2026-10-04T13:00:00Z'),
@@ -49,6 +49,8 @@ test('staff can review and confirm a separate extension without a customer reque
   await find(tree,e=>e.type==='form').props.onSubmit({preventDefault(){}});tree=h.render();
   const html=renderToStaticMarkup(tree);
   for (const amount of ['$156.33','$208.45','$364.78','$300.00']) assert.ok(html.includes(amount));
+  assert.match(html,/The signed agreement stays on file/);
+  assert.doesNotMatch(html,/must sign/);
   assert.match(html,/updates the booked return and recalculates the balance immediately/);
   await find(tree,e=>e.type==='button'&&e.props.children==='Confirm extension').props.onClick();
   const applied=h.calls.find(c=>c.apply);
@@ -117,6 +119,7 @@ test('saved agreed rate is prefilled, fleet rate stays visible, and four-day rev
   assert.equal(find(tree, e => e.type === 'input' && e.props.type === 'date').props.value, '2026-10-08');
   find(tree, e => e.type === 'textarea').props.onChange({ target: { value: 'Customer can afford four days' } }); tree = h.render();
   await find(tree, e => e.type === 'form').props.onSubmit({ preventDefault() {} });
+  assert.match(renderToStaticMarkup(h.render()), /No new signature is needed/);
   assert.equal(h.calls.at(-1).preview.operation, 'extension_revision');
   assert.equal(h.calls.at(-1).preview.dailyRate, '49');
 });

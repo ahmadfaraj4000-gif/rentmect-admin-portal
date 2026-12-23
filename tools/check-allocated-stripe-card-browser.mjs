@@ -149,8 +149,15 @@ try{
   assert.ok(await page.locator('.rental-card-payment-toolbar').evaluate(el=>{const b=el.getBoundingClientRect();const r=[...el.children].map(x=>x.getBoundingClientRect());return Math.abs((Math.min(...r.map(x=>x.left))+Math.max(...r.map(x=>x.right)))/2-(b.left+b.right)/2)<2;}));
   await page.evaluate(()=>sessionStorage.clear());
   await page.goto(page.url().split('?')[0]+'?extension');
-  await page.getByRole('button',{name:'Review extension',exact:true}).click();
+  await page.getByRole('button',{name:'Extend rental',exact:true}).click();
   const review=page.getByRole('dialog',{name:'Extension request'});
+  await review.getByRole('alert').filter({hasText:'Please approve or decline it'}).waitFor();
+  assert.equal(await page.getByRole('dialog',{name:'Extend or revise rental'}).count(),0);
+  await review.getByRole('button',{name:'Decline'}).waitFor();
+  await review.screenshot({path:'/tmp/rentme-card-screenshots/pending-manual-'+viewport.width+'.png'});
+  await review.getByRole('button',{name:'Close',exact:true}).click();
+  await page.getByRole('button',{name:'Review extension',exact:true}).click();
+  assert.equal(await review.getByText(/already submitted/).count(),0);
   await review.getByRole('button',{name:/Open Combined/i}).waitFor();
   await review.screenshot({path:'/tmp/rentme-card-screenshots/review-'+viewport.width+'.png'});
   await review.getByRole('button',{name:'Approve extension'}).click();
