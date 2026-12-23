@@ -36,7 +36,7 @@ try{
    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
   });
   await page.goto('http://127.0.0.1:5195/'+folder.split('/').at(-1)+'/index.html');
-  await page.getByText(/PHYSICAL RETURN LOCK/).waitFor();
+  await page.getByText(/Complete the return inspection before the next pickup/).waitFor();
   await page.getByRole('button',{name:'Show rental details',exact:true}).click();
   await page.getByRole('tab',{name:'Payments',exact:true}).waitFor();
   await page.screenshot({path:'/tmp/rentme-card-screenshots/card-'+viewport.width+'.png',fullPage:true});

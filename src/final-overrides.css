@@ -7341,7 +7341,7 @@ input[type="radio"] {
 
 .rental-card-activity-body .extension-action-row {
   display: grid !important;
-  grid-template-columns: minmax(0, 1fr) auto !important;
+  grid-template-columns: minmax(0, 1fr) !important;
   align-items: start !important;
   gap: 12px !important;
   padding: 11px !important;
@@ -7391,7 +7391,8 @@ input[type="radio"] {
   font-weight: 750 !important;
 }
 .extension-current-return-note.active { background: #eaf8f0 !important; color: #17613a !important; }
-.rental-card-activity-body .extension-action-row > .mini-actions { justify-content: flex-end !important; max-width: 430px !important; }
+.extension-history-actions { display:flex; flex-wrap: wrap; gap:8px; min-width:0; }
+.extension-history-actions button { max-width:100%; white-space:normal; }
 
 .extension-insurance-modal { max-width: 620px !important; }
 .extension-insurance-existing {
@@ -7494,7 +7495,7 @@ input[type="radio"] {
   }
 
   .rental-card-activity-body .extension-action-row { grid-template-columns: minmax(0, 1fr) !important; }
-  .rental-card-activity-body .extension-action-row > .mini-actions { justify-content: flex-start !important; max-width: none !important; }
+
 }
 
 @media (max-width: 520px) {
@@ -10719,3 +10720,50 @@ input[type="radio"] {
 }
 .admin-modal .pickup-correction :is(h3,p) { margin: 0; }
 .admin-modal .pickup-correction :is(p,span) { font: 14px/1.5 system-ui; color: #364f45; }
+
+.admin-modal.extension-review { max-width: 660px !important; }
+.extension-review .rental-amendment-scroll { display: grid !important; align-content: start; gap: 16px !important; }
+.extension-review .rental-amendment-scroll p { margin: 0 !important; line-height: 1.5; }
+.extension-review fieldset { min-width: 0; margin: 0; padding: 12px; border: 1px solid #cbdad1; border-radius: 10px; }
+.extension-review legend { font-weight: 700; padding: 0 4px; }
+.extension-review fieldset button, .extension-review header button {
+  background: #f4f8f5; color: #164e33; border: 1px solid #b9cdc0; border-radius: 8px; min-height: 40px; padding: 8px 12px; font-weight: 700;
+}
+.extension-review .extension-payment-actions { display:grid !important; grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)); gap:10px !important; }
+.extension-review .extension-payment-actions button.approve { background:#12603c !important; color:white !important; }
+.extension-review .extension-payment-actions button.reject { background:#fff !important; color:#9d271f !important; border-color:#e7bab5 !important; }
+.admin-modal.extension-review { width:min(100%,520px) !important; height:auto !important; }
+.extension-review .extension-return, .extension-review .extension-amount { display:grid; gap:4px; }
+.extension-review .extension-return strong, .extension-review .extension-amount strong { font-size:20px; letter-spacing:-.02em; }
+.extension-review small { color:#526258; font-size:13px; }
+.extension-review .extension-cancel { justify-self:center; border:0; background:transparent; color:#a03028; padding:10px; font-weight:600; }
+.extension-review header button { font-size:21px; }
+.extension-review.admin-modal[role="dialog"] {
+  align-self:center !important;
+  min-height:0 !important;
+  max-height:calc(100dvh - 24px) !important;
+  width:min(520px, calc(100vw - 24px)) !important;
+  border-radius:14px !important;
+}
+.extension-review .rental-amendment-actions button, .extension-review .extension-payment-actions button {
+  min-height:44px !important;
+  border-radius:8px !important;
+  font-size:14px !important;
+  font-weight:700 !important;
+}
+.extension-review .rental-amendment-actions button:first-child {
+  background:white;
+  border:1px solid #ddbbb8;
+  color:#9d271f;
+}
+.extension-review .rental-amendment-actions button.primary-btn:disabled {
+  opacity:1 !important;
+  background:#e6ebe8 !important;
+  color:#546259 !important;
+  box-shadow:none !important;
+}
+.extension-review fieldset button.approve-packet {
+  background:#12603c;
+  color:white;
+  border-color:#12603c;
+}

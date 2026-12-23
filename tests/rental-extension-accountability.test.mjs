@@ -27,9 +27,12 @@ test('extension history explains when the canonical rental changes', () => {
   assert.match(source, /The current rental still ends \{originalReturn\}/);
   assert.match(source, /automatically when payment is recorded/);
   assert.match(source, /The rental has been updated/);
-  assert.match(source, /Record Payment &amp; Activate/);
-  assert.match(source, /Send Extension Payment Link/);
-  assert.match(source, /Cancel Extension Hold/);
+  assert.match(source, /Manage extension payment/);
+  const review = readFileSync(new URL('../src/ExtensionReview.jsx', import.meta.url), 'utf8');
+  assert.match(review, /Take Payment/);
+  assert.match(source, /Record external payment/);
+  assert.match(review, /Send payment link/);
+  assert.match(review, /Cancel approved extension/);
 });
 
 test('extension states remain legible in the compact admin card', () => {
