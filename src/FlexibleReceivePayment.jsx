@@ -11,7 +11,7 @@ import { StripeAllocatedPayment } from './StripeAllocatedPayment.jsx';
 const money = cents => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100);
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
-export function FlexibleReceivePayment({ client, rental, charges = [], rentalDue, onRecord, onClose,
+export function FlexibleReceivePayment({ extensionPayment,  client, rental, charges = [], rentalDue, onRecord, onClose,
   canCollectRent = true, canManageCharges = true, stripeTargets = [], onStripeCreate, onStripeEmail, onStripeOpen, onStripeSavedCard, protectedDeposit = 0, initialTab = 'external' }) {
   const eligible = canManageCharges ? charges.filter(c => !['rental_amendment', 'rental_installment'].includes(c.charge_type) && chargeRemainingCents(c) > 0 && !c.payment_receipt_id && !c.external_toll_receipt_id && !c.checkout_creation_token) : [];
   const [state, setState] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(false), [done, setDone] = useState(null);
@@ -115,6 +115,7 @@ export function FlexibleReceivePayment({ client, rental, charges = [], rentalDue
     <header className="admin-modal-header"><div><strong id="flex-payment-title">{state?.receipts?.some(r => r.status === 'pending') ? 'Resume Payment' : 'Take Payment'}</strong><span>{rental.vehicles?.name} · {rental.profiles?.full_name}</span></div><button type="button" disabled={busy} onClick={onClose} aria-label="Close payment dialog">×</button></header>
     <div className="payment-dialog-scroll"><div className="rp-payment-tabs" role="tablist" aria-label="Payment method">{['external','stripe'].map(t => <button key={t} type="button" role="tab" aria-selected={tab === t} disabled={busy || (cardSubmitted && t==='external')} onClick={()=>setTab(t)}>{t === 'external' ? 'External payments' : 'Stripe payments'}</button>)}</div>
     <div role="tabpanel" aria-label="Stripe payments" hidden={tab !== 'stripe'}>
+    {extensionPayment && <fieldset disabled={busy || cardSubmitted || !state || state.receipts?.some(r=>r.status==='pending')} className="rp-extension">{extensionPayment}</fieldset>}
       <StripeAllocatedPayment visible={tab==='stripe'} onCardSubmitted={setCardSubmitted} onClose={onClose} client={client} rental={rental} charges={eligible} due={due} depositDue={depositDue} state={state} onBusyChange={setBusy} canCollectRent={canCollectRent} onCollect={onRecord ? (id,request,action)=>onRecord(rental.id,id,request,action) : undefined} onEmail={onStripeEmail} onRefresh={async()=>{const {data,error}=await client.rpc('admin_flexible_payment_state',{p_rental_id:rental.id});if(error)throw error;setState(data);}}/>
 
     </div>

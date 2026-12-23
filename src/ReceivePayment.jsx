@@ -9,7 +9,7 @@ import {trackTaskDialog} from './lib/taskDraft.js';
 import {buildExternalPayment,eligiblePaymentCharges,paymentCents} from './lib/externalPayment.js';
 const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n);
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-export function ReceivePayment({client,rental,charges,rentalDue,onRecord,onClose,canCollectRent=true,canManageCharges=true,stripeTargets=[],onStripeCreate,onStripeEmail,onStripeOpen,onStripeSavedCard,protectedDeposit=0,initialTab='external'}) {
+export function ReceivePayment({ extensionPayment, client,rental,charges,rentalDue,onRecord,onClose,canCollectRent=true,canManageCharges=true,stripeTargets=[],onStripeCreate,onStripeEmail,onStripeOpen,onStripeSavedCard,protectedDeposit=0,initialTab='external'}) {
  const [cardRecovery,setCardRecovery]=useState(null);
   const [cardSubmitted,setCardSubmitted]=useState(false);
   const [tab,setTab]=useState(initialTab);
@@ -81,6 +81,7 @@ export function ReceivePayment({client,rental,charges,rentalDue,onRecord,onClose
    {['external','stripe'].map(t=><button key={t} type="button" role="tab" aria-selected={tab===t} disabled={saving || (cardSubmitted && t==='external')} onClick={()=>setTab(t)}>{t==='external'?'External payments':'Stripe payments'}</button>)}
   </div>
   <div role="tabpanel" aria-label="Stripe payments" hidden={tab!=='stripe'}>
+    {extensionPayment && <fieldset disabled={saving || loading || cardSubmitted || !!pending || !recoveryReady} className="rp-extension">{extensionPayment}</fieldset>}
    <StripeReceiveActions visible={tab==='stripe'} onCardSubmitted={setCardSubmitted} onClose={onClose} client={client} rental={rental} canCollectRent={canCollectRent}
     recover={cardRecovery} onBusyChange={setSaving} onResolve={id=>onRecord(rental.id,id,null,'admin_card_resolve')}
     onResolved={posted=>{setCardRecovery(null);setRecoveryReady(!posted);setCardSubmitted(posted);}} targets={stripeTargets} onCreate={onStripeCreate} onEmail={onStripeEmail} onOpen={onStripeOpen} onSavedCard={onStripeSavedCard} protectedDeposit={protectedDeposit} disabled={saving||loading||!!pending||!recoveryReady}/>
