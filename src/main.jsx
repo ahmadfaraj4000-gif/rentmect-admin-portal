@@ -2406,19 +2406,31 @@ function App() {
   }
 
   async function addRentalCharge(rentalId, charge) {
-    if (!requireStaffPermission('charge.manage', 'add rental charges')) return false;
-    const { data, error } = await supabase.rpc('admin_add_rental_charge', {
+    function fail(message) {
+      notify(message, 'error');
+      return { error: message };
+    }
+    if (!canUsePermission('charge.manage')) return fail('You need permission to manage rental charges. Ask an authorized manager to enable it in Settings.');
+    const args = {
       p_rental_id: rentalId,
       p_name: charge.name,
       p_charge_type: charge.chargeType,
       p_amount: Number(charge.amount),
       p_taxable: Boolean(charge.taxable),
       p_description: charge.description || null,
-    });
-    if (error) {
-      notify(error.message);
-      return false;
+    };
+    let { data, error } = await supabase.rpc('admin_add_rental_charge', args);
+    if (error?.code === 'P6501' && ['late_fee', 'late_rental_day'].includes(charge.chargeType)) {
+      const approved = await confirmAction(
+        `${error.details || ''} Override the two-hour grace period and add ${money(args.p_amount)}${args.p_taxable ? ' plus tax' : ''} to this rental? This records a charge and does not run the card.`,
+        'Override and add charge', 'Keep editing'
+      );
+      if (!approved) return { cancelled: true };
+      ({ data, error } = await supabase.rpc('admin_override_return_grace', args));
     }
+    if (error?.code === '42501') return fail('You do not have permission to add this charge.');
+    if (error?.code === 'P0001' || error?.code === 'P6501') return fail(error.message);
+    if (error || !data?.id) return fail('Could not confirm the charge. Check the charge list before trying again.');
     setRentalCharges((current) => [data, ...current]);
     notify('Charge added. The secure payment-link email was queued, and you can also text the link or charge the saved card now.', 'success');
     return true;
@@ -11024,7 +11036,9 @@ function RentalChargeManager({ packages, depositAllocations = [], rental, charge
     setSaving(true)
     try {
       const saved = await addRentalCharge?.(rental.id, { ...form, name: form.name.trim(), description: form.description.trim() });
-      if(!saved)return setChargeError('The charge was not saved. Check the details and your permissions.')
+      if (saved?.cancelled) return;
+      if (saved?.error) return setChargeError(saved.error);
+      if (!saved) return setChargeError('Could not confirm the charge. Check the charge list before trying again.');
       setForm({ name: '', chargeType: 'toll', amount: '', taxable: true, description: '' });
       setOpen(false);
     } catch {
