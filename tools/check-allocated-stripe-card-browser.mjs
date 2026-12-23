@@ -22,7 +22,7 @@ async function record(rentalId,id,request,cancel){if(typeof cancel==='string'&&c
  const result={status:'posted',receiptId:id,amountCents:request.amountCents,creditAmountCents:request.creditAmountCents,availableCreditCents:request.creditAmountCents,balanceDue:89,funding:request.funding};
  if(!sessionStorage.getItem('failed')){sessionStorage.setItem('failed','1');sessionStorage.setItem('receipt',JSON.stringify({id,allocation_version:2,status:'pending',request}));throw Error('Synthetic network interruption. Resume this same payment.');}
  sessionStorage.setItem('receipt',JSON.stringify({id,allocation_version:2,status:'posted',request,result}));return result;}
-createRoot(document.getElementById('root')).render(<DraftOwnerContext.Provider value="synthetic-staff"><main className="admin-main" style={{padding:16,maxWidth:1400,margin:'auto',width:'100%',boxSizing:'border-box'}}><RentalRow previewRentalAmendment={()=>{}} applyRentalAmendment={()=>{}} decideExtension={async (id,yes)=>{if(!yes||id!=='ext1')throw Error('Unexpected decision'); extensions[0].status='approved'; rental.rental_total=273.19; rental.return_date=extensions[0].requested_return_date; rental.return_time=extensions[0].requested_return_time; return true;}} rental={rental} extensionRequests={extensions} rentalDocuments={docs} rentalCharges={charges} detailed adjustExternalRentalPayment={()=>true} chargeRentalSavedCard={async charge=>{window.stripeCalls.push({kind:'saved',id:charge.id,amount:charge.total_amount});return true}} createAdminPaymentLink={async(r,mode,amount)=>{window.stripeCalls.push({kind:'rental',id:r.id,mode,amount});return 'https://checkout.stripe.com/c/pay/cs_test_synthetic_rental'}} createManualStripePaymentLink={async({charge,extension})=>{if(extension){window.stripeCalls.push({kind:"extension",id:extension.id});return "https://checkout.stripe.com/c/pay/cs_test_extension"}window.stripeCalls.push({kind:'charge',id:charge.id});return 'https://checkout.stripe.com/c/pay/cs_test_synthetic_charge'}} recordTestPayment={()=>true} recordExternalRentalCharge={()=>true} recordExternalTollPayment={record} applyManualRentalDiscount={()=>true} addRentalCharge={()=>true} changeAdditionalCharge={async(charge,action,fields)=>{window.lastChargeChange={id:charge.id,action,fields}}} waiveRentalCharge={()=>true} notify={()=>{}}/></main></DraftOwnerContext.Provider>);`);
+createRoot(document.getElementById('root')).render(<DraftOwnerContext.Provider value="synthetic-staff"><main className="admin-main" style={{padding:16,maxWidth:1400,margin:'auto',width:'100%',boxSizing:'border-box'}}><RentalRow previewRentalAmendment={()=>{}} applyRentalAmendment={()=>{}} decideExtension={async (id,yes)=>{if(!yes||id!=='ext1')throw Error('Unexpected decision'); extensions[0].status='approved'; rental.rental_total=273.19; rental.return_date=extensions[0].requested_return_date; rental.return_time=extensions[0].requested_return_time; return true;}} rental={rental} showNeedsActionSummary={!!extensions.length} extensionRequests={extensions} rentalDocuments={docs} rentalCharges={charges} detailed adjustExternalRentalPayment={()=>true} chargeRentalSavedCard={async charge=>{window.stripeCalls.push({kind:'saved',id:charge.id,amount:charge.total_amount});return true}} createAdminPaymentLink={async(r,mode,amount)=>{window.stripeCalls.push({kind:'rental',id:r.id,mode,amount});return 'https://checkout.stripe.com/c/pay/cs_test_synthetic_rental'}} createManualStripePaymentLink={async({charge,extension})=>{if(extension){window.stripeCalls.push({kind:"extension",id:extension.id});return "https://checkout.stripe.com/c/pay/cs_test_extension"}window.stripeCalls.push({kind:'charge',id:charge.id});return 'https://checkout.stripe.com/c/pay/cs_test_synthetic_charge'}} recordTestPayment={()=>true} recordExternalRentalCharge={()=>true} recordExternalTollPayment={record} applyManualRentalDiscount={()=>true} addRentalCharge={()=>true} changeAdditionalCharge={async(charge,action,fields)=>{window.lastChargeChange={id:charge.id,action,fields}}} waiveRentalCharge={()=>true} notify={()=>{}}/></main></DraftOwnerContext.Provider>);`);
 const server=spawn(process.execPath,[root+'/node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','5195','--strictPort'],{cwd:root,env:{...process.env,VITE_SUPABASE_URL:'http://127.0.0.1:5195/fixture',VITE_SUPABASE_ANON_KEY:'synthetic-anon',VITE_FLEXIBLE_PAYMENTS:process.env.VITE_FLEXIBLE_PAYMENTS || 'true',VITE_UNIFIED_EXTERNAL_PAYMENTS:'true'},stdio:['ignore','pipe','pipe']});
 let browser;
 try{
@@ -149,6 +149,16 @@ try{
   assert.ok(await page.locator('.rental-card-payment-toolbar').evaluate(el=>{const b=el.getBoundingClientRect();const r=[...el.children].map(x=>x.getBoundingClientRect());return Math.abs((Math.min(...r.map(x=>x.left))+Math.max(...r.map(x=>x.right)))/2-(b.left+b.right)/2)<2;}));
   await page.evaluate(()=>sessionStorage.clear());
   await page.goto(page.url().split('?')[0]+'?extension');
+  const notice=page.getByRole('region',{name:'Pending extension'});
+  const reviewAction=notice.getByRole('button',{name:'Review extension',exact:true});
+  await reviewAction.waitFor();
+  assert.equal(await page.getByRole('button',{name:'Review extension',exact:true}).count(),1);
+  assert.ok(await page.locator('.rental-card-needs-action-summary').isVisible(),'other warnings stay accessible');
+  assert.match(await notice.innerText(),/Current return[\s\S]*Requested return/);
+  const banner=await notice.boundingBox(), action=await reviewAction.boundingBox();
+  assert.ok(banner.y+banner.height <= (await page.locator('.rental-card-header').boundingBox()).y+1);
+  assert.ok(action.x>=banner.x && action.x+action.width<=banner.x+banner.width && action.y>=banner.y && action.y+action.height<=banner.y+banner.height);
+  assert.ok(action.height>=44 && action.x+action.width<=viewport.width);
   await page.getByRole('button',{name:'Extend rental',exact:true}).click();
   const review=page.getByRole('dialog',{name:'Extension request'});
   await review.getByRole('alert').filter({hasText:'Please approve or decline it'}).waitFor();
@@ -156,12 +166,13 @@ try{
   await review.getByRole('button',{name:'Decline'}).waitFor();
   await review.screenshot({path:'/tmp/rentme-card-screenshots/pending-manual-'+viewport.width+'.png'});
   await review.getByRole('button',{name:'Close',exact:true}).click();
-  await page.getByRole('button',{name:'Review extension',exact:true}).click();
+  await reviewAction.click();
   assert.equal(await review.getByText(/already submitted/).count(),0);
   await review.getByRole('button',{name:/Open Combined/i}).waitFor();
   await review.screenshot({path:'/tmp/rentme-card-screenshots/review-'+viewport.width+'.png'});
   await review.getByRole('button',{name:'Approve extension'}).click();
   await review.waitFor({state:'hidden'});
+  assert.equal(await notice.count(),0,'approval removes the notice');
   await page.getByRole('button',{name:'Extend rental',exact:true}).waitFor();
   assert.equal(await page.locator('dd.summary-balance').innerText(),'$191.79');
   await page.getByRole('button',{name:'Take Payment',exact:true}).click();

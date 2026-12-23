@@ -8938,13 +8938,6 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
   }
   if (extensionAttention?.status === 'approved_pending_payment') {
     needsActionReasons.push(`Collect ${money(extensionAttention.extension_total_amount || 0)} extension payment to activate ${formatRentalDate(extensionAttention.requested_return_date, extensionAttention.requested_return_time)}`);
-  } else if (extensionAttention?.status === 'pending') {
-    const insuranceStatus = extensionInsuranceAttention?.status === 'approved'
-      ? 'extension insurance approved'
-      : extensionInsuranceAttention
-        ? `extension insurance ${prettyStatus(extensionInsuranceAttention.status)}`
-        : 'extension insurance missing';
-    needsActionReasons.push(`Decide extension through ${formatRentalDate(extensionAttention.requested_return_date, extensionAttention.requested_return_time)} — ${insuranceStatus}`);
   }
   if (summaryOnly && rental.open_report) needsActionReasons.push('Open damage or incident report');
   if (openRentalReports.length > 0) {
@@ -8957,8 +8950,19 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
   if (incompleteSteps.length > 0) {
     needsActionReasons.push(`Pickup blockers: ${incompleteSteps.map((step) => step.detail).join(', ')}`);
   }
-  if (needsActionReasons.length === 0) needsActionReasons.push(adminState.next);
-  const showCollapsedNeedsAction = showNeedsActionSummary && !detailsExpanded;
+  const pendingExtension = extensionAttention?.status === 'pending';
+  // The top notice handles the request. Keep other warnings visible and include
+  // the insurance status in their full dialog without repeating the notice.
+  if (!pendingExtension && !needsActionReasons.length) needsActionReasons.push(adminState.next);
+  const showCollapsedNeedsAction = showNeedsActionSummary && !detailsExpanded && needsActionReasons.length > 0;
+  if (pendingExtension) {
+    const insuranceStatus = extensionInsuranceAttention?.status === 'approved'
+      ? 'extension insurance approved'
+      : extensionInsuranceAttention
+        ? `extension insurance ${prettyStatus(extensionInsuranceAttention.status)}`
+        : 'extension insurance missing';
+    needsActionReasons.push(`Decide extension through ${formatRentalDate(extensionAttention.requested_return_date, extensionAttention.requested_return_time)} — ${insuranceStatus}`);
+  }
   const activityNeedsAttention = Boolean(
     activeEmergencyException
     || openRentalReports.length
@@ -8985,6 +8989,19 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
 
   return <article data-rental-id={rental.id} data-summary-only={summaryOnly || undefined} onClickCapture={onInteract} onFocusCapture={onInteract} aria-busy={refreshing} className={`data-row rental-row rental-operations-card ${detailsExpanded ? 'is-expanded' : 'is-collapsed'}`}>
     <fieldset className="rental-detail-readiness" disabled={refreshing}>
+    {pendingExtension && <section className="rental-extension-notice" aria-label="Pending extension">
+      <div className="rental-extension-dates">
+        <strong><CalendarClock size={17} aria-hidden="true"/> Extension request awaiting review</strong>
+        <div>
+          <span>Current return {formatRentalDate(rental.return_date, rental.return_time)}</span>
+          <ArrowRight size={15} aria-hidden="true"/>
+          <span>Requested return <b>{formatRentalDate(extensionAttention.requested_return_date, extensionAttention.requested_return_time)}</b></span>
+        </div>
+      </div>
+      <button type="button" className="primary-btn" aria-haspopup="dialog" onClick={() => runCardAction('extension:' + extensionAttention.id, () => setReviewRequestId(extensionAttention.id))}>
+        Review extension
+      </button>
+    </section>}
     <header className={`rental-card-header ${showCollapsedNeedsAction ? 'has-needs-action-summary' : ''}`}>
       <div className="rental-card-identity">
         <div className="rental-card-title-line">
@@ -8997,9 +9014,9 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
         <span className="rental-card-price-line">{money(rental.rental_total)} rental <i>•</i> {money(rental.security_deposit)} refundable deposit</span>
         {rental.deposit_status === 'released' && <span className="rental-card-refund-badge"><CheckCircle2 size={14}/> Security deposit returned {money(rental.deposit_released_amount)}</span>}
         {returnedCardAmount > 0 && <span className="rental-card-refund-badge"><CheckCircle2 size={14}/> {money(returnedCardAmount)} returned to card</span>}
-        {extensionAttention && !showCollapsedNeedsAction && <span className={`rental-card-extension-flag ${extensionAttention.status}`}>
+        {extensionAttention?.status === 'approved_pending_payment' && !showCollapsedNeedsAction && <span className="rental-card-extension-flag approved_pending_payment">
           <CalendarClock size={14}/>
-          <strong>{extensionAttention.status === 'approved_pending_payment' ? `Extension payment due: ${money(extensionAttention.extension_total_amount || 0)}` : 'Extension request awaiting review'}</strong>
+          <strong>Extension payment due: {money(extensionAttention.extension_total_amount || 0)}</strong>
           <small>Current return {formatRentalDate(rental.return_date, rental.return_time)} • requested {formatRentalDate(extensionAttention.requested_return_date, extensionAttention.requested_return_time)}</small>
         </span>}
       </div>
@@ -9022,8 +9039,8 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
         <div className="rental-card-secondary-actions">
           {detailed && rental.status !== 'cancelled' && !tripStartIsLocked(rental) && <button type="button" onClick={() => runCardAction('edit', () => setEditRentalOpen(true))}><Pencil size={14}/> Edit</button>}
           {detailed && previewRentalAmendment && applyRentalAmendment && requiresPhysicalReturnLock(rental) && <button type="button" onClick={() => runCardAction('swap', () => setSwapOpen(true))}><Car size={14}/> Swap vehicle</button>}
-          {extensionAttention && <button type="button" className="approve" onClick={() => runCardAction('extension:' + extensionAttention.id, () => setReviewRequestId(extensionAttention.id))}>
-            <CalendarClock size={14}/> {extensionAttention.status === 'pending' ? 'Review extension' : 'Review trip change'}
+          {extensionAttention?.status === 'approved_pending_payment' && <button type="button" className="approve" onClick={() => runCardAction('extension:' + extensionAttention.id, () => setReviewRequestId(extensionAttention.id))}>
+            <CalendarClock size={14}/> Review trip change
           </button>}
           {detailed && previewRentalAmendment && applyRentalAmendment && ['active', 'rented', 'overdue'].includes(rental.status) && !rental.inspection_completed_at && <button type="button" onClick={() => runCardAction('extend', () => setExtensionOpen(true))}><CalendarClock size={14}/> Extend rental</button>}
           <button type="button" onClick={() => runCardAction('documents', () => setAdminStepScope('agreement'))}><FileSignature size={14}/> Documents</button>
@@ -11872,17 +11889,17 @@ function RentalExtensionActions({ onReviewRequest, requests = [], documents = []
           </small>}
           {request.customer_note && <small>Note: {request.customer_note}</small>}
         </div>
-        <div className="extension-history-actions">
-          {['pending','approved_pending_payment','approved'].includes(status)
+        {status !== 'pending' && <div className="extension-history-actions">
+          {['approved_pending_payment','approved'].includes(status)
             ? <button type="button" className="approve" onClick={() => onReviewRequest(request.id)}>
-                {status === 'approved' ? 'View approval' : status === 'pending' ? 'Review extension' : 'Manage extension payment'}
+                {status === 'approved' ? 'View approval' : 'Manage extension payment'}
               </button>
             : <>
           {onManageInsurance && ['pending', 'approved_pending_payment', 'activated'].includes(status) && <button type="button" className={!extensionInsurance ? 'approve' : ''} onClick={() => onManageInsurance(request)}><Upload size={14}/> {extensionInsurance ? 'Replace Extension Insurance' : 'Add Extension Insurance'}</button>}
           {extensionInsurance?.documents.map((document) => <button type="button" key={document.id} onClick={() => openDocument?.(document)}><FileText size={14}/> Open {insuranceCoverageLabel(document.insurance_coverage_type)}</button>)}
           {extensionInsurance && extensionInsurance.status !== 'approved' && markDocument && <button type="button" className="approve" onClick={() => markDocument(extensionInsurance.representative.id, 'approved')}><CheckCircle2 size={14}/> Approve Packet</button>}
               </>}
-        </div>
+        </div>}
       </div>;
     })}
   </div>;

@@ -6590,6 +6590,54 @@ input[type="radio"] {
   font-style: normal !important;
 }
 
+.rental-extension-notice {
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 18px;
+  background: #fff6e5;
+  border-bottom: 1px solid #e9c880;
+  border-radius: 13px 13px 0 0;
+}
+
+.rental-extension-dates strong,
+.rental-extension-dates > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rental-extension-dates strong {
+  color: #753b0c !important;
+  font-size: 14px !important;
+}
+
+.rental-extension-dates span {
+  color: #61431f !important;
+  font-size: 13px !important;
+}
+
+.rental-extension-notice .primary-btn {
+  min-height: 44px !important;
+  padding-inline: 18px !important;
+  font-size: 13px !important;
+}
+
+.rental-extension-notice .primary-btn:focus-visible { outline: 3px solid #8c4b0c; outline-offset: 3px; }
+
+@container (max-width: 780px) {
+  .rental-extension-dates > div { flex-direction: column; align-items: start; gap: 3px; }
+  .rental-extension-dates > div svg { display: none; }
+}
+
+@container (max-width: 515px) {
+  .rental-extension-notice .primary-btn { width: 100%; }
+  .rental-extension-dates span { font-size: 12px !important; }
+}
+
 .rental-card-extension-flag {
   display: flex !important;
   align-items: center !important;
