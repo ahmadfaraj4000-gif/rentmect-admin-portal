@@ -15,14 +15,14 @@ window.refundCalls=0;createRoot(document.getElementById('root')).render(<Receipt
 await writeFile(folder+'/test.jsx',`import React from 'react';import{createRoot}from'react-dom/client';import{RentalRow}from'../src/.flex-card-browser.jsx';import{DraftOwnerContext}from'../src/useTaskDraft.js';
 const rental={id:'synthetic-rental',user_id:'customer',vehicle_id:'car',status:'overdue',payment_status:'partially_paid',rental_total:236.10000000000005,security_deposit:300,deposit_held_amount:300,deposit_status:'held',paid_at:'2026-11-01T14:00:00Z',payment_amount_cents:45740,payment_provider:'local',external_payment_method:'cash',pickup_date:'2026-11-01',pickup_time:'10:00 AM',return_date:'2026-11-02',return_time:'10:00 AM',agreement_signed:true,vehicles:{name:'Synthetic Cadillac ATS #780',daily_rate:74},profiles:{full_name:'Synthetic Customer',email:'synthetic@example.com',phone_verified:true,identity_verification_status:'verified'}};
 const charges=[{id:'toll',name:'Bridge toll',description:'Old note',charge_type:'toll',status:'pending',total_amount:26,amount:26},{id:'fee',name:'Late return fee',source_type:'late_return',charge_type:'late_fee',status:'pending',total_amount:50,amount:50}, {id:'historical-insurance',name:'Historical insurance',charge_type:'add_on',status:'paid',total_amount:117.26,amount:117.26,paid_at:'2026-11-02T14:00:00Z',payment_provider:'local',external_payment_method:'cash_app'}, ...Array.from({length:30},(_,i)=>({id:'old-'+i,name:'Historical toll '+i,charge_type:'toll',status:'paid',total_amount:1,amount:1,paid_at:'2026-11-01T12:00:00Z',payment_provider:'local'}))].map(c=>({...c,rental_id:rental.id,user_id:rental.user_id}));
-const extensions=location.search ? [{id:'ext1',rental_id:rental.id,status:'approved_pending_payment',request_kind:'same_vehicle_extension',payment_status:'pending',extension_total_amount:37.09,requested_return_date:'2030-05-01',requested_return_time:'9:00 AM'}] : [];
-const docs=extensions.length?[{id:'insurance',document_type:'insurance',extension_request_id:'ext1',status:'approved'}]:[];
+const extensions=location.search ? [{id:'ext1',rental_id:rental.id,status:'pending',agreed_daily_rate:33,request_kind:'same_vehicle_extension',payment_status:'pending',extension_total_amount:37.09,requested_return_date:'2030-05-01',requested_return_time:'9:00 AM'}] : [];
+const docs=extensions.length?[{id:'insurance',document_type:'insurance',insurance_coverage_type:'combined',extension_request_id:'ext1',status:'approved'}]:[];
 window.calls=[];window.stripeCalls=[];window.copiedLinks=[];Object.defineProperty(navigator,'clipboard',{value:{writeText:async url=>window.copiedLinks.push(url)},configurable:true});
 async function record(rentalId,id,request,cancel){if(typeof cancel==='string'&&cancel.includes('allocated_stripe')){window.stripeCalls.push({id,request,action:cancel});const result={status:'pending',url:'https://checkout.stripe.com/c/pay/cs_test_allocated'};sessionStorage.setItem('receipt',JSON.stringify({id,allocation_version:2,funding_kind:'stripe',status:'pending',request,result}));return result;}window.calls.push({id,request,cancel});if(cancel){sessionStorage.removeItem('receipt');return{status:'cancelled'}}
  const result={status:'posted',receiptId:id,amountCents:request.amountCents,creditAmountCents:request.creditAmountCents,availableCreditCents:request.creditAmountCents,balanceDue:89,funding:request.funding};
  if(!sessionStorage.getItem('failed')){sessionStorage.setItem('failed','1');sessionStorage.setItem('receipt',JSON.stringify({id,allocation_version:2,status:'pending',request}));throw Error('Synthetic network interruption. Resume this same payment.');}
  sessionStorage.setItem('receipt',JSON.stringify({id,allocation_version:2,status:'posted',request,result}));return result;}
-createRoot(document.getElementById('root')).render(<DraftOwnerContext.Provider value="synthetic-staff"><main className="admin-main" style={{padding:16,maxWidth:1400,margin:'auto',width:'100%',boxSizing:'border-box'}}><RentalRow rental={rental} extensionRequests={extensions} rentalDocuments={docs} rentalCharges={charges} detailed adjustExternalRentalPayment={()=>true} chargeRentalSavedCard={async charge=>{window.stripeCalls.push({kind:'saved',id:charge.id,amount:charge.total_amount});return true}} createAdminPaymentLink={async(r,mode,amount)=>{window.stripeCalls.push({kind:'rental',id:r.id,mode,amount});return 'https://checkout.stripe.com/c/pay/cs_test_synthetic_rental'}} createManualStripePaymentLink={async({charge,extension})=>{if(extension){window.stripeCalls.push({kind:"extension",id:extension.id});return "https://checkout.stripe.com/c/pay/cs_test_extension"}window.stripeCalls.push({kind:'charge',id:charge.id});return 'https://checkout.stripe.com/c/pay/cs_test_synthetic_charge'}} recordTestPayment={()=>true} recordExternalRentalCharge={()=>true} recordExternalTollPayment={record} applyManualRentalDiscount={()=>true} addRentalCharge={()=>true} changeAdditionalCharge={async(charge,action,fields)=>{window.lastChargeChange={id:charge.id,action,fields}}} waiveRentalCharge={()=>true} notify={()=>{}}/></main></DraftOwnerContext.Provider>);`);
+createRoot(document.getElementById('root')).render(<DraftOwnerContext.Provider value="synthetic-staff"><main className="admin-main" style={{padding:16,maxWidth:1400,margin:'auto',width:'100%',boxSizing:'border-box'}}><RentalRow previewRentalAmendment={()=>{}} applyRentalAmendment={()=>{}} decideExtension={async (id,yes)=>{if(!yes||id!=='ext1')throw Error('Unexpected decision'); extensions[0].status='approved'; rental.rental_total=273.19; rental.return_date=extensions[0].requested_return_date; rental.return_time=extensions[0].requested_return_time; return true;}} rental={rental} extensionRequests={extensions} rentalDocuments={docs} rentalCharges={charges} detailed adjustExternalRentalPayment={()=>true} chargeRentalSavedCard={async charge=>{window.stripeCalls.push({kind:'saved',id:charge.id,amount:charge.total_amount});return true}} createAdminPaymentLink={async(r,mode,amount)=>{window.stripeCalls.push({kind:'rental',id:r.id,mode,amount});return 'https://checkout.stripe.com/c/pay/cs_test_synthetic_rental'}} createManualStripePaymentLink={async({charge,extension})=>{if(extension){window.stripeCalls.push({kind:"extension",id:extension.id});return "https://checkout.stripe.com/c/pay/cs_test_extension"}window.stripeCalls.push({kind:'charge',id:charge.id});return 'https://checkout.stripe.com/c/pay/cs_test_synthetic_charge'}} recordTestPayment={()=>true} recordExternalRentalCharge={()=>true} recordExternalTollPayment={record} applyManualRentalDiscount={()=>true} addRentalCharge={()=>true} changeAdditionalCharge={async(charge,action,fields)=>{window.lastChargeChange={id:charge.id,action,fields}}} waiveRentalCharge={()=>true} notify={()=>{}}/></main></DraftOwnerContext.Provider>);`);
 const server=spawn(process.execPath,[root+'/node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','5195','--strictPort'],{cwd:root,env:{...process.env,VITE_SUPABASE_URL:'http://127.0.0.1:5195/fixture',VITE_SUPABASE_ANON_KEY:'synthetic-anon',VITE_FLEXIBLE_PAYMENTS:process.env.VITE_FLEXIBLE_PAYMENTS || 'true',VITE_UNIFIED_EXTERNAL_PAYMENTS:'true'},stdio:['ignore','pipe','pipe']});
 let browser;
 try{
@@ -43,7 +43,7 @@ try{
    const url=route.request().url();let data=[];
    if(url.includes('booking_payment_checklist'))data=['signed agreement'];
    if(url.includes('admin_flexible_payment_state')){const receipt=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('receipt')||'null'));data={version:2,availableCreditCents:20000,receipts:receipt?[receipt]:[],allocations:[]};}
-   if(url.includes('get_rental_account'))data={invoice_total:536.1000000000001,net_paid:457.4};
+   if(url.includes('get_rental_account'))data={invoice_total:page.url().includes('?extension') ? 573.19 : 536.1000000000001,net_paid:457.4};
    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
   });
   await page.goto('http://127.0.0.1:5195/'+folder.split('/').at(-1)+'/index.html');
@@ -149,32 +149,20 @@ try{
   assert.ok(await page.locator('.rental-card-payment-toolbar').evaluate(el=>{const b=el.getBoundingClientRect();const r=[...el.children].map(x=>x.getBoundingClientRect());return Math.abs((Math.min(...r.map(x=>x.left))+Math.max(...r.map(x=>x.right)))/2-(b.left+b.right)/2)<2;}));
   await page.evaluate(()=>sessionStorage.clear());
   await page.goto(page.url().split('?')[0]+'?extension');
-  await page.getByRole('button',{name:'Extension payment',exact:true}).click();
+  await page.getByRole('button',{name:'Review extension',exact:true}).click();
   const review=page.getByRole('dialog',{name:'Extension request'});
-  await review.getByText('$37.09 due').waitFor();
+  await review.getByRole('button',{name:/Open Combined/i}).waitFor();
   await review.screenshot({path:'/tmp/rentme-card-screenshots/review-'+viewport.width+'.png'});
-  await review.getByRole('button',{name:'Take Payment',exact:true}).click();
-  await page.getByRole('button',{name:'Pay extension with Stripe'}).waitFor();
-  await page.getByRole('tab',{name:'External payments'}).click();
-  await page.getByRole('button',{name:'Record external payment'}).waitFor();
-  assert.equal(await page.getByLabel('Stripe payment amount').count(),0);
-  assert.equal(await page.evaluate(()=>window.stripeCalls.length),0);
-  await page.getByRole('button',{name:'Close payment dialog'}).click();
-  await page.getByRole('button',{name:'Show rental details',exact:true}).click();
-  await page.getByRole('tab',{name:'Activity',exact:true}).click();
-  const ext=page.locator('.extension-action-row.approved_pending_payment');
-  await ext.getByText('Manage extension payment').waitFor();
-  await ext.screenshot({path:'/tmp/rentme-card-screenshots/ext-'+viewport.width+'.png'});
-  assert.ok(await ext.evaluate(el=>el.querySelector('.extension-action-copy').getBoundingClientRect().bottom<=el.querySelector('button').getBoundingClientRect().top));
+  await review.getByRole('button',{name:'Approve extension'}).click();
+  await review.waitFor({state:'hidden'});
+  await page.getByRole('button',{name:'Extend rental',exact:true}).waitFor();
   assert.equal(await page.locator('dd.summary-balance').innerText(),'$191.79');
   await page.getByRole('button',{name:'Take Payment',exact:true}).click();
-  const pay=page.getByRole('button',{name:'Pay extension with Stripe'});
-  await pay.waitFor();
-  await page.context().route('https://checkout.stripe.com/**',route=>route.fulfill({body:'Synthetic Stripe'}));
-  const [popup]=await Promise.all([page.waitForEvent('popup'),pay.click()]);
-  await popup.waitForURL('https://checkout.stripe.com/c/pay/cs_test_extension');
-  await popup.close();
-  assert.deepEqual(await page.evaluate(()=>window.stripeCalls),[{kind:'extension',id:'ext1'}]);
+  assert.equal(await page.getByLabel('Payment amount',{exact:true}).inputValue(),'191.79');
+  await page.getByRole('tab',{name:'Stripe payments',exact:true}).click();
+  assert.equal(await page.getByLabel('Stripe payment amount').inputValue(),'191.79');
+  assert.equal(await page.getByText(/Pay extension|Approved extension/).count(),0);
+  assert.deepEqual(await page.evaluate(()=>window.stripeCalls),[]);
   assert.deepEqual(errors,[]);await page.close();
  }
  console.log('PASS: real RentalRow allocated Stripe amount, excess credit, copied link, email composer exact amount/link reuse, centered actions and visible accounting.');

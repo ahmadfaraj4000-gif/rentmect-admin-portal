@@ -11,7 +11,7 @@ import { StripeAllocatedPayment } from './StripeAllocatedPayment.jsx';
 const money = cents => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100);
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
-export function FlexibleReceivePayment({ extensionPayment, extensionOnly = false,  client, rental, charges = [], rentalDue, onRecord, onClose,
+export function FlexibleReceivePayment({  client, rental, charges = [], rentalDue, onRecord, onClose,
   canCollectRent = true, canManageCharges = true, stripeTargets = [], onStripeCreate, onStripeEmail, onStripeOpen, onStripeSavedCard, protectedDeposit = 0, initialTab = 'external' }) {
   const eligible = canManageCharges ? charges.filter(c => !['rental_amendment', 'rental_installment'].includes(c.charge_type) && chargeRemainingCents(c) > 0 && !c.payment_receipt_id && !c.external_toll_receipt_id && !c.checkout_creation_token) : [];
   const [state, setState] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(false), [done, setDone] = useState(null);
@@ -80,7 +80,7 @@ export function FlexibleReceivePayment({ extensionPayment, extensionOnly = false
   }
   function allocate(id, value) { const next = { ...allocations }; if (value === null) delete next[id]; else next[id] = value; change('allocationsJson', JSON.stringify(next)); }
   async function submit(event) {
-    event.preventDefault(); if (extensionOnly) return; if (tab !== 'external' || busy || state?.receipts?.some(r=>r.status==='pending'&&r.funding_kind==='stripe') || submitLock.current || !state || !form.confirmed || insufficientCredit) return;
+    event.preventDefault(); if (tab !== 'external' || busy || state?.receipts?.some(r=>r.status==='pending'&&r.funding_kind==='stripe') || submitLock.current || !state || !form.confirmed || insufficientCredit) return;
     submitLock.current = true; setBusy(true); setError('');
     try {
       const request = pending || buildPaymentAllocation({ charges: eligible, rentalDueCents: due, depositDueCents: depositDue, availableCreditCents: state.availableCreditCents,
@@ -114,9 +114,7 @@ export function FlexibleReceivePayment({ extensionPayment, extensionOnly = false
   return createPortal(<div className="admin-modal-backdrop rental-ledger-dialog-backdrop"><form className="admin-modal flexible-payment-dialog" ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="flex-payment-title" onSubmit={submit} onKeyDown={keyboard}>
     <header className="admin-modal-header"><div><strong id="flex-payment-title">{state?.receipts?.some(r => r.status === 'pending') ? 'Resume Payment' : 'Take Payment'}</strong><span>{rental.vehicles?.name} · {rental.profiles?.full_name}</span></div><button type="button" disabled={busy} onClick={onClose} aria-label="Close payment dialog">×</button></header>
     <div className="payment-dialog-scroll"><div className="rp-payment-tabs" role="tablist" aria-label="Payment method">{['external','stripe'].map(t => <button key={t} type="button" role="tab" aria-selected={tab === t} disabled={busy || (cardSubmitted && t==='external')} onClick={()=>setTab(t)}>{t === 'external' ? 'External payments' : 'Stripe payments'}</button>)}</div>
-        {extensionPayment && <fieldset disabled={busy || cardSubmitted || !state || state.receipts?.some(r=>r.status==='pending')} className="rp-extension">{extensionPayment(tab)}</fieldset>}
-    {extensionOnly && !extensionPayment && <p role="status">The extension changed. Close this window and refresh the rental.</p>}
-    {!extensionOnly && <><div role="tabpanel" aria-label="Stripe payments" hidden={tab !== 'stripe'}>
+  <div role="tabpanel" aria-label="Stripe payments" hidden={tab !== 'stripe'}>
 
       <StripeAllocatedPayment visible={tab==='stripe'} onCardSubmitted={setCardSubmitted} onClose={onClose} client={client} rental={rental} charges={eligible} due={due} depositDue={depositDue} state={state} onBusyChange={setBusy} canCollectRent={canCollectRent} onCollect={onRecord ? (id,request,action)=>onRecord(rental.id,id,request,action) : undefined} onEmail={onStripeEmail} onRefresh={async()=>{const {data,error}=await client.rpc('admin_flexible_payment_state',{p_rental_id:rental.id});if(error)throw error;setState(data);}}/>
 
@@ -149,6 +147,6 @@ export function FlexibleReceivePayment({ extensionPayment, extensionOnly = false
       {isStripeCheckout(state?.paymentUrl) && <p><a href={state.paymentUrl} target="_blank" rel="noopener noreferrer">Open secure Stripe payment link</a></p>}
       <label className="external-payment-confirmation"><input type="checkbox" checked={form.confirmed} disabled={busy || !state} onChange={e => setForm(f => ({ ...f, confirmed: e.target.checked }))}/>{funding === 'external' ? 'I confirm this money was received and cleared, and these allocations are correct.' : funding === 'credit' ? 'I confirm the credit allocations. No new money is being received.' : 'I confirm the amount and allocations for this Stripe payment.'}</label>
       <div className="modal-actions"><button type="button" disabled={busy} onClick={pending ? cancelPending : onClose}>{pending ? 'Cancel pending payment' : 'Cancel'}</button><button className="approve" disabled={busy || !state || !form.confirmed || insufficientCredit || credit < 0 || state.receipts?.some(r=>r.status==='pending'&&r.funding_kind==='stripe')}>{busy ? 'Checking payment…' : pending ? 'Resume payment' : funding === 'credit' ? 'Apply credit' : funding === 'external' ? 'Record payment' : funding === 'stripe_link' ? 'Create payment link' : 'Charge saved card'}</button></div>
-    </>}</div></>}{error && <p className="form-error" role="alert">{error}</p>}
+    </>}</div>{error && <p className="form-error" role="alert">{error}</p>}
   </div></form></div>, document.body);
 }
