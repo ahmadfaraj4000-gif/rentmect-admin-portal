@@ -1322,7 +1322,7 @@ function App() {
         const [fleet, bookings, holds] = await Promise.all([
           supabase.from('vehicles').select('id,name,status,published,daily_rate,agreed_vehicle_value,security_deposit,maintenance_lock_active').order('name'),
           supabase.from('rentals').select('id,vehicle_id,status,pickup_date,pickup_time,return_date,return_time,inspection_completed_at').not('status','in','(completed,cancelled)'),
-          supabase.from('pending_bookings').select('id,vehicle_id,status,pickup_date,pickup_time,return_date,return_time,expires_at').eq('status','pending').gt('expires_at',new Date().toISOString()),
+          supabase.from('pending_bookings').select('id,vehicle_id,source,user_id,status,pickup_date,pickup_time,return_date,return_time,expires_at').eq('status','pending').gt('expires_at',new Date().toISOString()),
         ]);
         if (readingTab !== activeTabRef.current) return;
         if(fleet.data) setVehicles(fleet.data); if(bookings.data) setRentals(bookings.data); if(holds.data) setPendingBookings(holds.data);
@@ -7859,7 +7859,9 @@ function ManualBooking({ canManageHolds, onHoldChange, manualBookingForm, setMan
     returnTime: manualBookingForm.returnTime,
   };
   const activePendingHolds = pendingBookings
-    .filter((booking) => booking.status === 'pending' && new Date(booking.expires_at).getTime() > Date.now())
+    .filter((booking) => booking.status === 'pending' &&
+      (booking.source !== 'website' || booking.user_id != null) &&
+      new Date(booking.expires_at).getTime() > Date.now())
     .map((booking) => ({ ...booking, status: 'checkout_hold' }));
   const vehicleChoices = vehicles.map((vehicle) => ({
     vehicle,
