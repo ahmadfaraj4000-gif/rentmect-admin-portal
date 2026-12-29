@@ -6,6 +6,7 @@ import {TollBalance} from './TollBalance.jsx'
 import {AgreementEditor,useAgreementFields} from './AgreementFields.jsx'
 import {rentalRate,fieldCopy} from './lib/fieldCopy.js'
 import {confirmAction} from './confirmAction.js'
+const Rewards = React.lazy(()=>import('./Rewards.jsx'));
 const Packet = React.lazy(()=>import('./workspace/Packet.jsx'));
 const Services = React.lazy(()=>import('./workspace/Services.jsx'));
 import { RentalTools } from './workspace/entry.js';
@@ -1431,7 +1432,7 @@ function App() {
         results = [['Calendar blocks', result]];
       } else if (domain === 'settings') {
         const [discountsRes, feesRes, promotionsRes, pricingRes, automationRes, bookingPageRes, bookingPolicyRes, permissionsRes] = await Promise.all([
-          withReadRetry(() => supabase.from('discount_codes').select('*').order('created_at', { ascending: false }), 'Discounts'),
+          withReadRetry(() => supabase.from('discount_codes').select('*').not('code','like','RENT25-%').order('created_at', { ascending: false }), 'Discounts'),
           withReadRetry(() => supabase.from('service_fees').select('*').order('created_at', { ascending: false }), 'Fees'),
           withReadRetry(() => supabase.from('site_promotions').select('*').order('updated_at', { ascending: false }), 'Promotions'),
           withReadRetry(() => supabase.from('under_25_pricing_settings').select('*').eq('id', true).maybeSingle(), 'Under-25 pricing'),
@@ -1579,7 +1580,7 @@ function App() {
 
       supabase
         .from('discount_codes')
-        .select('*')
+        .select('*').not('code','like','RENT25-%')
         .order('created_at', { ascending: false }),
 
       supabase
@@ -3901,6 +3902,7 @@ function App() {
     const { data, error } = await supabase.functions.invoke('admin-manual-booking', {
       body: {
         customerMode: manualBookingForm.customerMode,
+        rewardCode: manualBookingForm.rewardCode || undefined,
         customerId: manualBookingForm.customerId || undefined,
         customerFullName: manualBookingForm.customerMode === 'existing' && !selectedExistingCustomer?.full_name?.trim()
           ? joinLegalName(manualBookingForm.existingFirstName, manualBookingForm.existingLastName)
@@ -7874,7 +7876,22 @@ function ManualBooking({ canManageHolds, onHoldChange, manualBookingForm, setMan
   const under25 = age !== null && age < 25;
   const markupPercentage = under25 ? Number(under25Pricing?.rental_markup_percentage || 0) : 0;
   const markupAmount = baseRentalTotal * markupPercentage / 100;
-  const rentalTotal = baseRentalTotal + markupAmount;
+  const rewardCode = manualBookingForm.rewardCode || '';
+  const [rewardCheck, setRewardCheck] = useState(null);
+  const rewardKey = JSON.stringify([rewardCode,manualBookingForm.vehicleId,manualBookingForm.pickupDate,manualBookingForm.returnDate,manualBookingForm.pickupTime,manualBookingForm.returnTime]);
+  useEffect(() => {
+    if (!rewardCode || !reservationWindowReady || !selectedVehicle) return;
+    let active=true;
+    const timer=setTimeout(async()=>{
+      const [p_code,p_vehicle_id,p_pickup_date,p_return_date,p_pickup_time,p_return_time]=JSON.parse(rewardKey);
+      const {data}=await supabase.rpc('get_booking_coupon_quote',{p_code,p_vehicle_id,p_pickup_date,p_return_date,p_pickup_time,p_return_time});
+      if(active)setRewardCheck({key:rewardKey,valid:data?.valid===true && /^RENT25-[A-F0-9]{16}$/.test(p_code)});
+    },350);
+    return ()=>{active=false;clearTimeout(timer)};
+  },[rewardKey,reservationWindowReady,!!selectedVehicle]);
+  const rewardValid=rewardCheck?.key===rewardKey && rewardCheck.valid;
+  const rewardSavings=rewardValid?Math.round((baseRentalTotal+markupAmount)*25)/100:0;
+  const rentalTotal = baseRentalTotal + markupAmount - rewardSavings;
   const vehicleValue = Number(selectedVehicle?.agreed_vehicle_value);
   const taxRate = days <= 30 ? 0.0935 : vehicleValue > 50000 ? 0.0775 : vehicleValue > 0 ? 0.0635 : null;
   const tourism = days <= 30 ? days : 0;
@@ -7977,6 +7994,7 @@ function ManualBooking({ canManageHolds, onHoldChange, manualBookingForm, setMan
           client={supabase} vehicle={selectedVehicle} block={hold} times={calendarTimeOptions}
           overlaps={candidate => availabilityBlockOverlapsReservation(candidate, reservationWindow)} onChange={onHoldChange}/>}
         <div className="booking-divider"><span>4. Next steps &amp; payment plan</span></div>
+        <label className="full-field"><span>Rewards code (optional)</span><input placeholder="RENT25-…" value={rewardCode} maxLength={24} onChange={e=>setManualBookingForm({...manualBookingForm,rewardCode:e.target.value.toUpperCase().trim()})}/>{rewardCode && <small role="status">{rewardValid?'25% off applied':rewardCheck?.key===rewardKey?'Invalid or used rewards code':'Choose a vehicle and valid dates to check the code'}</small>}</label>
         <label className="full-field"><span>Send the customer’s guided completion link</span><select value={manualBookingForm.onboardingDelivery} onChange={(event) => update('onboardingDelivery', event.target.value)}><option value="both">Email + text guided link (recommended)</option><option value="text">Text guided link only</option><option value="email">Email guided link only</option><option value="none">Do not send yet — I will send it later</option></select></label>
         <label className="full-field"><span>How will payment be collected?</span><select value={manualBookingForm.paymentCollectionPreference} onChange={(event) => update('paymentCollectionPreference', event.target.value)}><option value="customer_link">Customer pays through the secure link (recommended)</option><option value="admin_stripe">Admin opens Stripe Checkout on this device</option><option value="external">Admin records payment received outside Stripe</option><option value="later">Decide later</option></select></label>
         {manualBookingForm.paymentCollectionPreference === 'admin_stripe' && <p className="payment-plan-note full-field"><CreditCard size={17}/><span>Open the <strong>Payment</strong> circle after creating the booking, then launch secure Stripe Checkout on this device. Card details stay in Stripe and are never entered into this portal.</span></p>}
@@ -7986,7 +8004,7 @@ function ManualBooking({ canManageHolds, onHoldChange, manualBookingForm, setMan
           : 'New-customer path: the link asks for the booking email, then guides the customer through phone, Stripe Identity, driver license, insurance, agreement, and payment.'}</span></p>
         {reservationWindowReady && <div className="vehicle-availability-legend full-field"><span className="available"><CheckCircle2 size={16}/> Available for these exact times</span><span className="unavailable"><XCircle size={16}/> Unavailable vehicles are blocked</span></div>}
         {!submitting && selectedVehicleAvailability && !selectedVehicleAvailability.available && <div className="vehicle-selection-warning full-field"><AlertTriangle size={17}/>{selectedVehicleAvailability.reason}</div>}
-        <button className="primary-btn full-field" disabled={submitting || taxRate === null || !bookingWindow.valid || !selectedVehicle || !selectedVehicleAvailability?.available}><CalendarClock size={17}/> {submitting ? 'Creating booking…' : manualBookingForm.onboardingDelivery === 'none' ? 'Create Booking' : 'Create Booking & Send Next Steps'}</button>
+        <button className="primary-btn full-field" disabled={submitting || (!!rewardCode && !rewardValid) || taxRate === null || !bookingWindow.valid || !selectedVehicle || !selectedVehicleAvailability?.available}><CalendarClock size={17}/> {submitting ? 'Creating booking…' : manualBookingForm.onboardingDelivery === 'none' ? 'Create Booking' : 'Create Booking & Send Next Steps'}</button>
       </form>
     </Panel>
 
@@ -7998,6 +8016,7 @@ function ManualBooking({ canManageHolds, onHoldChange, manualBookingForm, setMan
           <div><dt>Vehicle</dt><dd>{selectedVehicle?.name || 'Not selected'}</dd></div>
           <div><dt>Duration</dt><dd>{bookingWindow.valid ? `${formatAdminDuration(bookingWindow.actualMinutes)} · ${days} billed day${days === 1 ? '' : 's'}` : 'Choose valid times'}</dd></div>
           <div><dt>Base rental</dt><dd>{money(baseRentalTotal)}</dd></div>
+          {rewardValid && <div><dt>Rewards · 25%</dt><dd>−{money(rewardSavings)}</dd></div>}
           {under25 && markupAmount > 0 && <div><dt>Under-25 markup ({markupPercentage}%)</dt><dd>{money(markupAmount)}</dd></div>}
           <div><dt>Rental total</dt><dd>{money(rentalTotal)}</dd></div>
           <div><dt>Tourism surcharge</dt><dd>{money(tourism)}</dd></div>
@@ -8219,10 +8238,11 @@ function SettingsTab({
   return <section className="settings-grid settings-workspace" data-section={settingsSection}>
     <div className="settings-workspace-nav">
       <div className="filter-pills settings-section-tabs" role="tablist" aria-label="Settings area">
-        {[['pricing', 'Pricing & Billing'], ['marketing', 'Marketing'], ['fleet', 'Fleet Configuration'], ['performance', 'Performance'], ['documents', 'Documents'], ...(canManageEmployeePermissions ? [['employees', 'Employee Access']] : [])].map(([key, label]) => <button type="button" role="tab" aria-selected={settingsSection === key} key={key} className={settingsSection === key ? 'active' : ''} onClick={() => setSettingsSection(key)}>{label}</button>)}
+        {[['pricing', 'Pricing & Billing'], ['marketing', 'Marketing'], ...(canManagePerformance ? [['rewards','Rewards']] : []), ['fleet', 'Fleet Configuration'], ['performance', 'Performance'], ['documents', 'Documents'], ...(canManageEmployeePermissions ? [['employees', 'Employee Access']] : [])].map(([key, label]) => <button type="button" role="tab" aria-selected={settingsSection === key} key={key} className={settingsSection === key ? 'active' : ''} onClick={() => setSettingsSection(key)}>{label}</button>)}
       </div>
     </div>
 
+    {settingsSection === 'rewards' && canManagePerformance && <Panel title="Rewards Manager"><React.Suspense fallback="Opening rewards…"><Rewards client={supabase}/></React.Suspense></Panel>}
     {settingsSection === 'documents' && <Panel title="Blank rental agreement">
       <p className="muted">Print the master agreement and rental addendum on US Letter paper to complete them by hand.</p>
       <a className="primary-btn" href={import.meta.env.BASE_URL + 'documents/blank-rental-agreement.pdf'} download="Rent Me CT - Blank Rental Agreement.pdf">Download PDF</a>
