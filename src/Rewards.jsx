@@ -1,5 +1,13 @@
 import React, { useEffect, useState, useRef } from "react";
-import { ScanLine, QrCode, Search, Plus } from "lucide-react";
+import {
+  ScanLine,
+  QrCode,
+  Search,
+  Plus,
+  RefreshCw,
+  ChevronRight,
+  Wallet,
+} from "lucide-react";
 import "./rewards.css";
 function Camera({ choose }) {
   const ref = useRef(null);
@@ -71,6 +79,55 @@ export default function Rewards({ client }) {
     [rid, setRid] = useState(""),
     [msg, setMsg] = useState(""),
     [busy, setBusy] = useState(false);
+  const [offset, setOffset] = useState(0);
+  const [filter, setFilter] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [directoryError, setDirectoryError] = useState("");
+  const reload = () => setRefresh((n) => n + 1);
+  function list(term = "") {
+    setQuery(term);
+    setFilter(term.trim());
+    setOffset(0);
+    setMember(null);
+    setMsg("");
+    reload();
+  }
+  useEffect(() => {
+    if (member || mode || busy) return;
+    let live = true;
+    async function load() {
+      setLoading(true);
+      try {
+        const { data, error } = await client.rpc("rewards_directory", {
+          search_term: filter,
+          page_start: offset,
+        });
+        if (!live) return;
+        if (error) throw error;
+        setResults(data);
+        setDirectoryError("");
+      } catch (error) {
+        if (live) {
+          setDirectoryError(error.message || "Couldn't load members.");
+          setResults([]);
+        }
+      } finally {
+        if (live) setLoading(false);
+      }
+    }
+    load();
+    const onFocus = () => {
+      if (!document.hidden) reload();
+    };
+    window.addEventListener("focus", onFocus);
+    const timer = setInterval(onFocus, 30000);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", onFocus);
+      clearInterval(timer);
+    };
+  }, [client, member, mode, busy, offset, filter, refresh]);
   const dialog = useRef(null),
     lock = useRef(false);
   useEffect(() => {
@@ -86,12 +143,6 @@ export default function Rewards({ client }) {
     try {
       const { data, error } = await client.rpc("manage_rewards", args);
       if (error) throw error;
-      if (Array.isArray(data)) {
-        setResults(data);
-        setMember(null);
-        if (!data.length) setMsg("No matching members.");
-        return;
-      }
       setResults([]);
       setMember(data);
       setRid(args.rid || args.undo_id ? "" : data.rentals[0]?.id || "");
@@ -161,7 +212,7 @@ export default function Rewards({ client }) {
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          request({ search_term: query.trim() });
+          list(query);
         }}
       >
         <input
@@ -172,7 +223,11 @@ export default function Rewards({ client }) {
           onChange={(e) => {
             setQuery(e.target.value);
             setMember(null);
-            setResults([]);
+            if (!e.target.value) list();
+            else if (e.target.value.trim().length >= 2) {
+              setFilter(e.target.value.trim());
+              setOffset(0);
+            }
             setMsg("");
           }}
           disabled={busy}
@@ -185,15 +240,81 @@ export default function Rewards({ client }) {
         </button>
       </form>
       <p role="status">{busy ? "Checking…" : msg}</p>
-      {results.map((m) => (
-        <button
-          key={m.id}
-          disabled={busy}
-          onClick={() => request({ mid: m.id })}
-        >
-          {m.full_name} · {m.phone}
+      {!member && !busy && (
+        <>
+          <div className="rm-row rm-heading">
+            <strong>
+              {filter ? "Results for “" + filter + "”" : "Rewards members"}
+            </strong>
+            <button
+              type="button"
+              onClick={reload}
+              aria-label="Refresh members"
+              disabled={loading}
+            >
+              <RefreshCw size={17} />
+              Refresh
+            </button>
+          </div>
+          {directoryError && <p role="alert">{directoryError}</p>}
+          {!results.length && !directoryError && (
+            <p>
+              {loading
+                ? "Loading members…"
+                : filter
+                  ? "No matching members."
+                  : "No members yet. Show the signup QR to enroll a customer."}
+            </p>
+          )}
+          {results.slice(0, 20).map((m) => (
+            <button
+              type="button"
+              key={m.id}
+              className="rm-member"
+              onClick={() => request({ mid: m.id })}
+            >
+              <span>
+                <strong>{m.full_name}</strong>
+                <small>{m.phone}</small>
+                {m.apple_wallet && (
+                  <small className="rm-apple">
+                    <Wallet size={14} />
+                    Apple Wallet
+                  </small>
+                )}
+              </span>
+              <span className="rm-progress">
+                {m.points % 4 || (m.available ? 4 : 0)} of 4
+                {!!m.available && <small>25% ready</small>}
+              </span>
+              <ChevronRight size={18} />
+            </button>
+          ))}
+          {(offset > 0 || results.length > 20) && (
+            <div className="rm-actions">
+              <button
+                type="button"
+                disabled={!offset || loading}
+                onClick={() => setOffset(offset - 20)}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                disabled={results.length <= 20 || loading}
+                onClick={() => setOffset(offset + 20)}
+              >
+                Next
+              </button>
+            </div>
+          )}
+        </>
+      )}
+      {member && (
+        <button type="button" onClick={() => list()}>
+          All members
         </button>
-      ))}
+      )}
       {member && (
         <article>
           <h3>{member.name}</h3>
