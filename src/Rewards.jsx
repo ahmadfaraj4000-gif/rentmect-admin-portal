@@ -3,7 +3,7 @@ import {
   ScanLine,
   QrCode,
   Search,
-  Plus,
+  Check,
   RefreshCw,
   ChevronRight,
   Wallet,
@@ -79,6 +79,7 @@ export default function Rewards({ client }) {
     [rid, setRid] = useState(""),
     [msg, setMsg] = useState(""),
     [busy, setBusy] = useState(false);
+  const [kind, setKind] = useState("");
   const [offset, setOffset] = useState(0);
   const [filter, setFilter] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -131,35 +132,55 @@ export default function Rewards({ client }) {
   const dialog = useRef(null),
     lock = useRef(false);
   useEffect(() => {
-    if (mode) dialog.current.showModal();
-    else dialog.current.close();
+    if (mode) {
+      dialog.current.showModal();
+      dialog.current.scrollTop = 0;
+    } else dialog.current.close();
   }, [mode]);
+  function close() {
+    if (lock.current) return;
+    setMember(null);
+    setMode("");
+    setMsg("");
+    reload();
+  }
   async function request(args) {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
     setMsg("");
-    setMode("");
+    const saving = !!args.kind || !!args.undo_id;
+    if (!saving) setMode("loading");
     try {
-      const { data, error } = await client.rpc("manage_rewards", args);
+      // Older member responses support only a linked pickup. Never retry a failed write.
+      const linkedOnly = args.kind === "pickup" && !args.revision && args.rid;
+      const { data, error } = await client.rpc(
+        args.kind && !linkedOnly ? "confirm_reward_purchase" : "manage_rewards",
+        linkedOnly ? { mid: args.mid, rid: args.rid } : args,
+      );
       if (error) throw error;
-      setResults([]);
+      if (!data?.id) throw Error("Reopen the member to load their balance.");
       setMember(data);
-      setRid(args.rid || args.undo_id ? "" : data.rentals[0]?.id || "");
-      if (args.rid)
+      setRid(data.rentals.length === 1 ? data.rentals[0].id : "");
+      setKind(data.revision ? "" : "pickup");
+      setMode(saving ? "receipt" : "confirm");
+      if (saving)
         setMsg(
-          data.points % 4
-            ? "Point added."
-            : "Point added. A 25% code is ready.",
+          args.undo_id
+            ? "Point removed."
+            : data.points % 4
+              ? "Point added."
+              : "Point added. A 25% code is ready.",
         );
-      if (args.undo_id) setMsg("Point removed.");
     } catch (e) {
-      setMsg(e.message || "Try again.");
+      setMode("error");
+      setMsg(e.message || "Check recent activity before retrying.");
     } finally {
       lock.current = false;
       setBusy(false);
     }
   }
+  const next = member ? (member.points % 4) + 1 : 0;
   return (
     <div className="rm-rewards">
       <div className="rm-actions">
@@ -174,14 +195,153 @@ export default function Rewards({ client }) {
       </div>
       <dialog
         ref={dialog}
-        onCancel={() => setMode("")}
+        onCancel={(e) => {
+          e.preventDefault();
+          close();
+        }}
         aria-label={
-          mode === "scan" ? "Scan member card" : "Join RentMe CT Rewards"
+          mode === "scan"
+            ? "Scan member card"
+            : mode === "show"
+              ? "Join RentMe CT Rewards"
+              : mode === "confirm"
+                ? "Confirm purchase"
+                : "Member rewards"
         }
       >
-        <button type="button" onClick={() => setMode("")}>
-          Close
-        </button>
+        {mode !== "confirm" && mode !== "receipt" && (
+          <button type="button" disabled={busy} onClick={close}>
+            Close
+          </button>
+        )}
+        {mode === "loading" && <p role="status">Opening member…</p>}
+        {mode === "error" && <p role="alert">{msg}</p>}
+        {member && (mode === "confirm" || mode === "receipt") && (
+          <div className="rm-review">
+            <h2>{member.name}</h2>
+            <div className="rm-identity">
+              {member.phone} · {member.points} lifetime{" "}
+              {member.points === 1 ? "point" : "points"}
+            </div>
+            {mode === "confirm" ? (
+              <>
+                <div className="rm-balance">
+                  <span>After confirmation</span>
+                  <strong>
+                    {next} of 4{next === 4 ? " · 25% off" : ""}
+                  </strong>
+                </div>
+                <div
+                  className="rm-options"
+                  role="group"
+                  aria-label="Purchase type"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={kind === "walkin"}
+                    disabled={busy || !member.revision}
+                    onClick={() => setKind("walkin")}
+                  >
+                    Walk-in
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={kind === "pickup"}
+                    disabled={busy}
+                    onClick={() => setKind("pickup")}
+                  >
+                    Online pickup
+                  </button>
+                </div>
+                {kind === "pickup" &&
+                  (member.rentals.length ? (
+                    <select
+                      aria-label="Rental pickup"
+                      value={rid}
+                      onChange={(e) => setRid(e.target.value)}
+                      disabled={busy}
+                    >
+                      <option value="">Choose a pickup</option>
+                      {member.rentals.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.pickup_date} · {r.name} · {r.id.slice(0, 6)}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <p>No uncredited pickups for this phone number.</p>
+                  ))}
+                <p>
+                  {!member.revision
+                    ? "Walk-in credit is unavailable. Select a recorded pickup to add one point."
+                    : kind === "walkin"
+                      ? "Add one point for a paid walk-in rental. Use Online pickup for a recorded rental."
+                      : kind === "pickup"
+                        ? "Confirm the selected pickup to add one point."
+                        : "Choose how the customer rented to add one point."}
+                </p>
+                <button
+                  type="button"
+                  className="rm-add"
+                  disabled={busy || !kind || (kind === "pickup" && !rid)}
+                  onClick={() =>
+                    request({
+                      mid: member.id,
+                      kind,
+                      rid: kind === "pickup" ? rid : null,
+                      revision: member.revision,
+                    })
+                  }
+                >
+                  <Check size={19} />
+                  {busy ? "Saving…" : "Confirm purchase"}
+                </button>
+              </>
+            ) : (
+              <p role="status">{msg}</p>
+            )}
+            <button type="button" disabled={busy} onClick={close}>
+              {mode === "receipt" ? "Done" : "Cancel"}
+            </button>
+            {member.coupons.map((code) => (
+              <div className="rm-code" key={code}>
+                <strong>25% off</strong>
+                <code>{code}</code>
+              </div>
+            ))}
+            <h4>Recent activity</h4>
+            {member.history.map((h) => (
+              <div key={h.id} className="rm-row">
+                <span>
+                  {h.walk_in
+                    ? "Walk-in"
+                    : h.pickup_date + " · " + h.rental.slice(0, 6)}
+                  <br />
+                  {h.reversed
+                    ? "Reversed"
+                    : "+1 on " + new Date(h.awarded).toLocaleDateString()}
+                </span>
+                {!h.reversed && (
+                  <button
+                    disabled={busy}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          "Remove this point? If needed, the latest unused coupon will be cancelled.",
+                        )
+                      )
+                        request({ mid: member.id, undo_id: h.id });
+                    }}
+                  >
+                    Undo
+                  </button>
+                )}
+              </div>
+            ))}
+
+            {!member.history.length && <p>No points recorded yet.</p>}
+          </div>
+        )}
         {mode === "scan" ? (
           <Camera
             choose={(mid) => {
@@ -239,33 +399,32 @@ export default function Rewards({ client }) {
           <Search />
         </button>
       </form>
-      <p role="status">{busy ? "Checking…" : msg}</p>
-      {!member && !busy && (
-        <>
-          <div className="rm-row rm-heading">
-            <strong>
-              {filter ? "Results for “" + filter + "”" : "Rewards members"}
-            </strong>
-            <button
-              type="button"
-              onClick={reload}
-              aria-label="Refresh members"
-              disabled={loading}
-            >
-              <RefreshCw size={17} />
-              Refresh
-            </button>
-          </div>
-          {directoryError && <p role="alert">{directoryError}</p>}
-          {!results.length && !directoryError && (
-            <p>
-              {loading
-                ? "Loading members…"
-                : filter
-                  ? "No matching members."
-                  : "No members yet. Show the signup QR to enroll a customer."}
-            </p>
-          )}
+      <>
+        <div className="rm-row rm-heading">
+          <strong>
+            {filter ? "Results for “" + filter + "”" : "Rewards members"}
+          </strong>
+          <button
+            type="button"
+            onClick={reload}
+            aria-label="Refresh members"
+            disabled={loading}
+          >
+            <RefreshCw size={17} />
+            Refresh
+          </button>
+        </div>
+        {directoryError && <p role="alert">{directoryError}</p>}
+        {!results.length && !directoryError && (
+          <p>
+            {loading
+              ? "Loading members…"
+              : filter
+                ? "No matching members."
+                : "No members yet. Show the signup QR to enroll a customer."}
+          </p>
+        )}
+        <div className="rm-directory">
           {results.slice(0, 20).map((m) => (
             <button
               type="button"
@@ -290,102 +449,26 @@ export default function Rewards({ client }) {
               <ChevronRight size={18} />
             </button>
           ))}
-          {(offset > 0 || results.length > 20) && (
-            <div className="rm-actions">
-              <button
-                type="button"
-                disabled={!offset || loading}
-                onClick={() => setOffset(offset - 20)}
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                disabled={results.length <= 20 || loading}
-                onClick={() => setOffset(offset + 20)}
-              >
-                Next
-              </button>
-            </div>
-          )}
-        </>
-      )}
-      {member && (
-        <button type="button" onClick={() => list()}>
-          All members
-        </button>
-      )}
-      {member && (
-        <article>
-          <h3>{member.name}</h3>
-          {member.phone}
-          <p>
-            <strong>
-              {member.points % 4 || (member.coupons.length ? 4 : 0)} of 4
-            </strong>{" "}
-            · {member.points} lifetime points
-          </p>
-          {member.coupons.map((code) => (
-            <p key={code}>
-              25% off · <code>{code}</code>
-            </p>
-          ))}
-          {member.rentals.length ? (
-            <>
-              <select
-                aria-label="Rental pickup"
-                value={rid}
-                onChange={(e) => setRid(e.target.value)}
-                disabled={busy}
-              >
-                <option value="">Select another pickup</option>
-                {member.rentals.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.pickup_date} · {r.name} · {r.id.slice(0, 6)}
-                  </option>
-                ))}
-              </select>
-              <button
-                className="rm-add"
-                disabled={busy || !rid}
-                onClick={() => request({ mid: member.id, rid })}
-              >
-                <Plus />
-                Add point
-              </button>
-            </>
-          ) : (
-            <p>No uncredited pickups for this phone number.</p>
-          )}
-          <h4>Recent activity</h4>
-          {member.history.map((h) => (
-            <div key={h.id} className="rm-row">
-              <span>
-                {h.pickup_date} · {h.rental.slice(0, 6)}
-                <br />
-                {h.reversed
-                  ? "Reversed"
-                  : "+1 on " + new Date(h.awarded).toLocaleDateString()}
-              </span>
-              {!h.reversed && (
-                <button
-                  disabled={busy}
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        "Remove this point? If needed, the latest unused coupon will be cancelled.",
-                      )
-                    )
-                      request({ mid: member.id, undo_id: h.id });
-                  }}
-                >
-                  Undo
-                </button>
-              )}
-            </div>
-          ))}
-        </article>
-      )}
+        </div>
+        {(offset > 0 || results.length > 20) && (
+          <div className="rm-actions">
+            <button
+              type="button"
+              disabled={!offset || loading}
+              onClick={() => setOffset(offset - 20)}
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              disabled={results.length <= 20 || loading}
+              onClick={() => setOffset(offset + 20)}
+            >
+              Next
+            </button>
+          </div>
+        )}
+      </>
     </div>
   );
 }
