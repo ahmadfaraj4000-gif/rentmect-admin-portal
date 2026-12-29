@@ -108,3 +108,50 @@
   border-radius: 10px;
   padding: 12px;
 }
+.rm-rewards .rm-heading {
+  margin-top: 16px;
+  border-top: 0;
+}
+.rm-rewards .rm-heading button {
+  border: none;
+  font-size: 14px;
+  color: #176343;
+}
+.rm-rewards .rm-member {
+  justify-content: flex-start;
+  text-align: left;
+  padding: 14px 12px;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.rm-member > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.rm-member small {
+  display: block;
+  font-size: 14px;
+  font-weight: 400;
+  color: #58605e;
+  margin-top: 3px;
+}
+.rm-member small.rm-apple {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #176343;
+  font-size: 13px;
+}
+.rm-member .rm-progress {
+  white-space: nowrap;
+  text-align: right;
+  font-weight: 600;
+  color: #14533b;
+}
+.rm-member .rm-progress small {
+  color: #af3027;
+  font-weight: 600;
+}
+.rm-member > svg {
+  flex: none;
+}
