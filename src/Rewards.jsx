@@ -152,16 +152,17 @@ export default function Rewards({ client }) {
     const saving = !!args.kind || !!args.undo_id;
     if (!saving) setMode("loading");
     try {
+      // Older member responses support only a linked pickup. Never retry a failed write.
+      const linkedOnly = args.kind === "pickup" && !args.revision && args.rid;
       const { data, error } = await client.rpc(
-        args.kind ? "confirm_reward_purchase" : "manage_rewards",
-        args,
+        args.kind && !linkedOnly ? "confirm_reward_purchase" : "manage_rewards",
+        linkedOnly ? { mid: args.mid, rid: args.rid } : args,
       );
       if (error) throw error;
-      if (!data?.id || !data.revision)
-        throw Error("Reopen the member to load their balance.");
+      if (!data?.id) throw Error("Reopen the member to load their balance.");
       setMember(data);
       setRid(data.rentals.length === 1 ? data.rentals[0].id : "");
-      setKind("");
+      setKind(data.revision ? "" : "pickup");
       setMode(saving ? "receipt" : "confirm");
       if (saving)
         setMsg(
@@ -238,7 +239,7 @@ export default function Rewards({ client }) {
                   <button
                     type="button"
                     aria-pressed={kind === "walkin"}
-                    disabled={busy}
+                    disabled={busy || !member.revision}
                     onClick={() => setKind("walkin")}
                   >
                     Walk-in
@@ -271,11 +272,13 @@ export default function Rewards({ client }) {
                     <p>No uncredited pickups for this phone number.</p>
                   ))}
                 <p>
-                  {kind === "walkin"
-                    ? "Add one point for a paid walk-in rental. Use Online pickup for a recorded rental."
-                    : kind === "pickup"
-                      ? "Confirm the selected pickup to add one point."
-                      : "Choose how the customer rented to add one point."}
+                  {!member.revision
+                    ? "Walk-in credit is unavailable. Select a recorded pickup to add one point."
+                    : kind === "walkin"
+                      ? "Add one point for a paid walk-in rental. Use Online pickup for a recorded rental."
+                      : kind === "pickup"
+                        ? "Confirm the selected pickup to add one point."
+                        : "Choose how the customer rented to add one point."}
                 </p>
                 <button
                   type="button"
