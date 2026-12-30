@@ -39,13 +39,12 @@ export function getRentalPaymentAction({
   customerName = 'Customer',
   rentalStatus,
   balanceDue = 0,
+  hasOutstandingCharge = false,
   paymentStatus,
   formatMoney = (amount) => `$${Number(amount || 0).toFixed(2)}`,
 }) {
   const normalizedBalance = Math.max(0, Number(balanceDue || 0));
   const paymentNeedsReview = String(paymentStatus || 'pending').toLowerCase() !== 'paid';
-
-  if (normalizedBalance <= 0.005 && !paymentNeedsReview) return null;
 
   if (normalizedBalance > 0.005) {
     const formattedBalance = formatMoney(normalizedBalance);
@@ -55,6 +54,18 @@ export function getRentalPaymentAction({
       reason: `${customerName} owes ${formattedBalance} — collect the outstanding balance`,
     };
   }
+
+  // List summaries can flag a charge without including its remaining amount.
+  if (hasOutstandingCharge) {
+    const warning = 'Outstanding charge. Open rental details to see the balance due.';
+    return {
+      label: rentalStatus === 'completed' ? 'Returned · Balance due' : 'Payment Due',
+      next: warning,
+      reason: warning,
+    };
+  }
+
+  if (!paymentNeedsReview) return null;
 
   return {
     label: 'Payment Review',

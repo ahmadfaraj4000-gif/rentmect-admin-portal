@@ -86,3 +86,12 @@ test('an inconsistent unpaid status requests review instead of showing car-out g
     reason: "Review Kelly Vail's payment status before clearing this rental",
   });
 });
+
+test('a paid rental with an outstanding charge shows a warning until the amount is known', () => {
+  const summary = { paymentStatus: 'paid', hasOutstandingCharge: true };
+  const action = getRentalPaymentAction(summary);
+  assert.equal(action.label, 'Payment Due');
+  assert.match(action.reason, /Outstanding charge.*balance due/);
+  assert.doesNotMatch(action.reason, /\$0\.00/);
+  assert.match(getRentalPaymentAction({ ...summary, balanceDue: 23 }).reason, /\$23\.00/);
+});

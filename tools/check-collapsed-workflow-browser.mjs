@@ -16,7 +16,10 @@ await writeFile(folder+'/test.jsx',`import React,{useState} from 'react';import{
 import{DraftOwnerContext}from'../src/useTaskDraft.js';
 const rows=Array.from({length:25},(_,i)=>({id:'rental-'+i,user_id:'customer-'+i,vehicle_id:'car-'+i,vehicle_name:'Audi Q5 #'+(225+i),customer_name:'Test Customer '+i,status:'documents_needed',payment_status:'pending',deposit_status:'pending',rental_total:173.8,base_rental_total:66,security_deposit:600,pickup_date:'2026-11-13',pickup_time:'8:00 PM',return_date:'2026-11-15',return_time:'8:00 PM',card:{additional_drivers:[{name:"Additional Example",status:"pending"}],rental:{agreement_signed:true,agreement_signed_at:'2026-11-13T12:00:00Z',agreement_snapshot:'AUTO-FILLED RENTAL DETAILS\\nTyped Signature: Fixture\\n---------------------\\nRENTAL ADDENDUM\\nDaily Rate: $______\\nUnlimited Mileage: [ ] YES [ ] NO\\nOdometer Out: __________',profiles:{phone_verified:true,identity_verification_status:'pending'}},documents:[{id:'license-'+i,user_id:'customer-'+i,rental_id:'rental-'+i,document_type:'license',status:'approved',created_at:'2026-11-13'}],completion_scopes:[]}}));
 const filter=location.hash.slice(1)||'all';
-if(filter!=='all')Object.assign(rows[0],{status:'completed',inspection_completed_at:'2026-11-15T23:00:00Z',ending_mileage:1200,deposit_status:filter==='deposit_review'?'held':'released',deposit_held_amount:filter==='deposit_review'?300:0});
+if(filter==='needs_action'){
+  for(const row of rows.slice(0,2)) Object.assign(row,{status:'active',return_date:'2099-11-15',payment_status:'paid',outstanding_charge:true});
+  rows[1].card.balance_due=42.5;
+} else if(filter!=='all')Object.assign(rows[0],{status:'completed',inspection_completed_at:'2026-11-15T23:00:00Z',ending_mileage:1200,deposit_status:filter==='deposit_review'?'held':'released',deposit_held_amount:filter==='deposit_review'?300:0});
 window.detailReads=[];
 function App(){const[id,setId]=useState('');const full=rows.filter(r=>r.id===id).map(r=>({...r,...r.card.rental,profiles:{...r.card.rental.profiles,full_name:r.customer_name},vehicles:{name:r.vehicle_name}}));
 const manager={rows,selectedId:id,detailReady:!!id,counts:{},total:25,open:id=>{if(id)window.detailReads.push(id);setId(id)}};
@@ -47,6 +50,14 @@ try{
    data=revision
  }
  if(request.url().endsWith('/send-emails/balance-preview'))data={statement:{recipient:'example@example.invalid'},revision:'fixture',attachment:{content:invoiceBytes,filename:'Fixture invoice.pdf'}};if(request.url().endsWith('/rpc/delete_unused_rental'))data='delete';if(request.url().includes('get_rental_account'))data={invoice_total:784.84,net_paid:0,pricing_periods:[]};if(request.url().includes('admin_flexible_payment_state'))data={receipts:[],allocations:[]};await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});});
+ await page.goto('http://127.0.0.1:5204/'+folder.split('/').at(-1)+'/index.html#needs_action');
+ for(const [index,expected] of [/Outstanding charge.*balance due/,/owes \$42\.50/].entries()){
+   const reason=page.locator('[data-rental-id="rental-'+index+'"] .rental-card-needs-action-reasons strong');
+   await reason.waitFor({state:'visible',timeout:10000});
+   assert.match(await reason.innerText(),expected);
+ }
+ assert.deepEqual(await page.evaluate(()=>window.detailReads),[]);
+ await page.goto('about:blank');
  await page.goto('http://127.0.0.1:5204/'+folder.split('/').at(-1)+'/index.html');
  const cards=page.locator('article.rental-operations-card'),first=cards.first();await first.getByRole('button',{name:'Show rental details',exact:true}).waitFor();
  assert.equal(await cards.count(),25);assert.equal(await page.locator('.rental-card-expanded-content').count(),0);
