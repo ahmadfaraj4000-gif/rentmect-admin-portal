@@ -10823,3 +10823,23 @@ input[type="radio"] {
   color:white;
   border-color:#12603c;
 }
+
+.customer-contact-body .contact-document-notice {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  background: #f1f6f4;
+  color: #17392e;
+  border: 1px solid #c6dbd2;
+  border-radius: 10px;
+  line-height: 1.5;
+}
+.contact-document-notice button {
+  justify-self: start;
+  background: transparent;
+  color: #12553b;
+  text-decoration: underline;
+  border: none;
+  padding: 6px 0;
+}
+.customer-contact-modal .customer-contact-body .form-error { color: #a4231c; }

@@ -49,3 +49,16 @@ export function installFunctionErrors(client) {
   Object.defineProperty(client, 'functions', { value: functions, configurable: true });
   return client;
 }
+
+export function contactTextError(error, preview = false) {
+  if (error?.context?.code === 'WRITE_IN_PROGRESS')
+    return 'Text not sent. Another action is still processing for this rental. Wait for it to finish.';
+  if (error?.context?.code === 'WRITE_UNCONFIRMED')
+    return 'Text not sent. A previous action is unconfirmed. Use Check saved result and review message history before retrying.';
+  if (/failed to send a request to the edge function|failed to fetch|load failed|network|timed out/i.test(error?.message || '')) {
+    if (preview) return 'Could not connect to load the preview. No text was sent. Refresh the preview.';
+    const reason = /too long|timed out/i.test(error?.context?.message || '') ? 'The request timed out.' : 'The connection to the messaging service was interrupted.';
+    return reason + ' Delivery is unconfirmed. Check message history before retrying.';
+  }
+  return adminErrorMessage(error, preview ? 'Preview text' : 'Send text');
+}
