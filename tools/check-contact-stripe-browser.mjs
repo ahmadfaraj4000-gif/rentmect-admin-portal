@@ -17,9 +17,12 @@ const profile={id:'test',full_name:'Test Customer',email:'customer@example.com'}
 const modal=<CustomerContactModal profile={profile} rentals={[]} emailTemplates={[{id:'t',name:'Payment required',subject:'Payment required',text_body:'Please pay securely: '+url}]} createPaymentLink={async()=>url} notify={()=>{}} onClose={()=>{}}/>;
 const stripe=<StripeAllocatedPayment rental={{id:'test'}} charges={[]} due={18573} state={{receipts:[]}} onCollect={async()=>{window.created++;return {status:'pending',url}}} onEmail={()=>window.emails++}/>;
 const composer=<CustomerContactModal profile={{...profile,phone:'+12025550128',phone_verified:true,sms_transactional_opt_in:false}} preferredChannel="email"
- rentals={[{id:'fixture',pickup_date:'2026-12-02',vehicles:{name:'Fixture vehicle'}}]}
+ rentals={[{id:'fixture',user_id:'test',status:'ready_for_pickup',pickup_date:'2026-12-02',vehicles:{name:'Fixture vehicle'}}]}
  emailTemplates={[{id:'invoice',name:'Send invoice',template_key:'manual_contact_invoice'},{id:'note',name:'Custom email',template_key:'manual_custom_contact'}]}
- smsTemplates={[{id:'text',name:'Custom text',template_key:'manual_custom_contact'}]} notify={msg=>window.delivery=msg} onClose={()=>{}}/>;
+ smsTemplates={[{id:'text',name:'Custom text',template_key:'manual_custom_contact'},
+ {id:'upload',name:'Upload license and insurance',template_key:'manual_document_upload'},
+ {id:'missing',name:'Documents Required',template_key:'manual_documents_missing'},
+ {id:'ready',name:'Ready for pickup',template_key:'manual_pickup_ready'}]} notify={msg=>window.delivery=msg} onClose={()=>{}}/>;
 createRoot(document.getElementById('root')).render(location.search==='?compose' ? composer : location.search ? stripe : modal);`);
 const server=spawn(process.execPath,[root+'/node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','5197','--strictPort'],{cwd:root,env:{...process.env,VITE_SUPABASE_URL:'http://127.0.0.1:5197/fixture',VITE_SUPABASE_ANON_KEY:'synthetic'},stdio:['ignore','pipe','pipe']});
 let browser;
@@ -60,6 +63,7 @@ try {
     if (body.preview) {
       assert.equal(body.emailTemplateId,undefined);
       assert.equal(body.smsTemplateId,undefined);
+      if(['upload','missing','ready'].includes(body.previewTemplateId))return route.fulfill({json:{manual:{text:'Rent Me CT: '+body.previewTemplateId}}});
       return route.fulfill({json:body.previewTemplateId==='text' ? {manual:{text:'Rent Me CT: '+body.customBody}} : {html:'<p>Rental invoice preview</p>',text:body.customBody||'Paid in full',subject:'Test rental'}});
     }
     sends.push(body);
@@ -86,6 +90,32 @@ try {
   await page.waitForFunction(()=>window.delivery?.includes('Text delivered'));
   assert.equal(sends.at(-1).customBody,'Test pickup instructions');
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  let approved=true;
+  await page.route('**/fixture/rest/v1/rental_documents?**',route=>route.fulfill({json:[
+    {id:'license',rental_id:'earlier',document_type:'license',status:'approved'},
+    {id:'insurance',rental_id:'fixture',document_type:'insurance',status:approved?'approved':'rejected'},
+    {id:'other',rental_id:'fixture',document_type:'insurance',status:'approved',extension_request_id:'extension',created_at:'2026-12-30'}
+  ]}));
+  const before=sends.length;
+  const sendText=page.getByRole('button',{name:'Send text',exact:true});
+  for(const template of ['missing','upload']){
+    await page.getByLabel('Message template').selectOption(template);
+    await page.getByText(/No documents needed/).waitFor();
+    assert.ok(await sendText.isDisabled());
+  }
+  await page.locator('.customer-contact-modal').screenshot({path:'/tmp/contact-documents-'+width+'.png'});
+  approved=false;
+  await page.getByRole('button',{name:'Check again'}).click();
+  await page.getByText('Rent Me CT: upload',{exact:true}).waitFor();
+  approved=true;
+  await sendText.click();
+  await page.getByText(/No documents needed/).waitFor();
+  assert.equal(sends.length,before);
+  await page.getByLabel('Message template').selectOption('ready');
+  await page.getByText('Rent Me CT: ready',{exact:true}).waitFor();
+  await sendText.click();
+  await page.waitForFunction(()=>!document.querySelector('.contact-send').disabled);
+  assert.equal(sends.at(-1).smsTemplateId,'ready');
   await page.close();
  }
  console.log('PASS: long URL contained at 1440/800/390px; single generation action reveals copy/open/email controls without automatic email.');

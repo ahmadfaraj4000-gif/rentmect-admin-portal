@@ -18,7 +18,7 @@ import { EzpassImport } from './EzpassImport.jsx';
 import { AccountantExport } from './AccountantExport.jsx';
 import { agreementCopy, agreementMarkup, unsignedPaperAgreement, taxRateSuffix } from './lib/agreementCopy.js';
 import { DamageCases } from './DamageCases.jsx';
-import { adminErrorMessage } from './lib/adminErrors.js';
+import { adminErrorMessage, contactTextError } from './lib/adminErrors.js';
 import { UnreadMessageBadge } from './UnreadMessageBadge.jsx';
 import { PortalInbox } from './PortalInbox.jsx';
 import { CustomerDirectory } from './CustomerDirectory.jsx';
@@ -6095,6 +6095,22 @@ function renderMessagePreview(value, profile, rental, charge, extension) {
 
 const CONTACT_SMS_DISCLOSURE = 'I agree to receive automated transactional SMS messages from Rent Me CT about bookings, payments, documents, pickup, returns, extensions, and customer support. Message frequency varies. Message and data rates may apply. Reply STOP to unsubscribe or HELP for help. Consent is not a condition of purchase.';
 
+async function documentRequestReason(customerId, rentalId) {
+  if (!rentalId) return 'Select a rental to check its documents.';
+  const { data, error } = await supabase.from('rental_documents')
+    .select('id,rental_id,document_type,status,created_at,insurance_packet_id,insurance_coverage_type,extension_request_id')
+    .eq('user_id', customerId).or(`rental_id.eq.${rentalId},document_type.eq.license`)
+    .in('document_type', ['license', 'insurance']).order('created_at', { ascending: false });
+  if (error || !data) return 'Could not check document status. No text was sent. Refresh the preview.';
+  const current = data.filter(doc => doc.rental_id === rentalId);
+  const license = latestDocument(current, 'license') || latestDocument(data, 'license');
+  const insurance = latestInsurancePacket(current);
+  if (license?.status === 'approved' && insurance?.status === 'approved') {
+    return 'No documents needed. The driver’s license and insurance are already approved for this rental.';
+  }
+  return '';
+}
+
 function CustomerContactModal({ profile: initialProfile, rentals, emailTemplates = [], smsTemplates = [], notify, initialTemplateKey = '', preferredChannel = '', charge = null, extension = null, createPaymentLink = null, paymentReceiptId = null, paymentAmount = null, onClose }) {
   const dialogRef = useDialogFocus(onClose, { closeOnEscape: false });
   const [confirmedProfile, setConfirmedProfile] = useState(null);
@@ -6136,9 +6152,12 @@ function CustomerContactModal({ profile: initialProfile, rentals, emailTemplates
   const selectedTemplate = templates.find((template) => template.id === templateId) || templates[0];
   const isCustom = selectedTemplate?.template_key === 'manual_custom_contact';
   const isInvoice = selectedTemplate?.template_key === 'manual_contact_invoice';
-  const needsRental = isCustom || isInvoice;
+  const documentRequest = channel === 'sms' && ['manual_document_upload', 'manual_documents_missing'].includes(selectedTemplate?.template_key);
+  const needsRental = isCustom || isInvoice || documentRequest;
   const previewKey = JSON.stringify([profile.id,profile.phone,profile.email,channel,templateId,rentalId,customBody,charge?.id,extension?.id,paymentReceiptId]);
   const currentPreview = rendered?.key === previewKey ? rendered : null;
+  const documentNotice = documentRequest && (currentPreview?.blocked || currentPreview?.error);
+  useEffect(() => { setError(''); }, [previewKey]);
   const selectedRental = sortedRentals.find((rental) => rental.id === rentalId);
   const destination = channel === 'email' ? profile.email : profile.phone;
   const canSendToDestination = channel === 'email' ? Boolean(profile.email) : smsReady;
@@ -6176,11 +6195,17 @@ function CustomerContactModal({ profile: initialProfile, rentals, emailTemplates
     const timer = setTimeout(async () => {
       setPreviewing(true);
       try {
+        if (documentRequest) {
+          const blocked = await documentRequestReason(profile.id, rentalId);
+          if (!active) return;
+          if (blocked) { setRendered({key:previewKey, blocked}); return; }
+        }
         const {data,error} = await supabase.functions.invoke(channel === 'email' ? 'send-emails/customer' : 'send-rental-due-reminders', {
           body:{customerId:profile.id, previewTemplateId:selectedTemplate.id,
             rentalId:rentalId || null, chargeId:charge?.id, extensionRequestId:extension?.id, paymentReceiptId, customBody, preview:true}
         });
-        if (error || data?.error) throw new Error(await error?.context?.json?.().then(x=>x.error).catch(()=>null) || data?.error || error?.message || 'Preview unavailable.');
+        if (error || data?.error) throw new Error(channel === 'sms'
+          ? contactTextError(error || data, true) : data?.error || error?.message || 'Preview unavailable.');
         if (active) setRendered({ key:previewKey,...(channel === 'email' ? data : data.manual) });
       } catch(e) { if(active) setRendered({key:previewKey,error:e.message}); }
       finally { if(active) setPreviewing(false); }
@@ -6236,10 +6261,14 @@ function CustomerContactModal({ profile: initialProfile, rentals, emailTemplates
           throw new Error(payload.error || `Email request failed (${response.status}).`);
         }
       } else {
+        if (documentRequest) {
+          const blocked = await documentRequestReason(profile.id, rentalId);
+          if (blocked) { setRendered({key:previewKey, blocked}); return; }
+        }
         const { data, error: invokeError } = await supabase.functions.invoke('send-rental-due-reminders', {
           body: { customBody, customerId: profile.id, smsTemplateId: selectedTemplate.id, rentalId: rentalId || null, chargeId: charge?.id || null, extensionRequestId: extension?.id || null, paymentReceiptId },
         });
-        if (invokeError || data?.error || data?.manual?.error) throw new Error(await invokeError?.context?.json?.().then(x=>x.error).catch(()=>null) || data?.error || data?.manual?.error || invokeError?.message || 'Text message failed.');
+        if (invokeError || data?.error || data?.manual?.error) throw new Error(contactTextError(invokeError || (data?.error ? data : data.manual)));
         if (RentalTools && selectedTemplate.id === 'review-pickup' && data.manual.status === 'simulated') {
           setSamplePickupLink(pickupUrl);
           return;
@@ -6271,7 +6300,7 @@ function CustomerContactModal({ profile: initialProfile, rentals, emailTemplates
           <button type="button" className={channel === 'sms' ? 'active' : ''} onClick={() => chooseChannel('sms')}><MessageCircle size={16}/> Text</button>
           <button type="button" className={channel === 'email' ? 'active' : ''} onClick={() => chooseChannel('email')}><Mail size={16}/> Email</button>
         </div>
-        <div className={`contact-destination ${canSendToDestination ? 'ready' : 'missing'}`}><span className="contact-status-dot"/><div><strong>{destination || `No ${channel === 'email' ? 'email address' : 'phone number'} saved`}</strong><span>{canSendToDestination ? `Ready to send by ${channel === 'email' ? 'SendGrid' : 'Twilio'}` : channel === 'sms' && profile.phone ? (!profile.phone_verified ? 'Confirm this mobile number with the customer.' : 'Customer permission for rental texts is missing.') : `Add a ${channel === 'email' ? 'customer email address' : 'verified customer phone number with SMS consent'} first.`}</span></div></div>
+        <div className={`contact-destination ${canSendToDestination ? 'ready' : 'missing'}`}><span className="contact-status-dot"/><div><strong>{destination || `No ${channel === 'email' ? 'email address' : 'phone number'} saved`}</strong><span>{documentNotice ? 'Phone verified for texts' : documentRequest && canSendToDestination && !currentPreview && rentalId ? 'Checking documents…' : canSendToDestination ? `Ready to send by ${channel === 'email' ? 'SendGrid' : 'Twilio'}` : channel === 'sms' && profile.phone ? (!profile.phone_verified ? 'Confirm this mobile number with the customer.' : 'Customer permission for rental texts is missing.') : `Add a ${channel === 'email' ? 'customer email address' : 'verified customer phone number with SMS consent'} first.`}</span></div></div>
         {channel === 'sms' && profile.phone && !smsReady && <details className="contact-consent-panel"><summary>{profile.phone_verified ? 'Record customer consent' : 'Confirm phone number'}</summary>
           <p>{CONTACT_SMS_DISCLOSURE}</p>
           <label><input type="checkbox" checked={consentChecked} onChange={e=>setConsentChecked(e.target.checked)}/> Customer agreed to receive rental texts at {profile.phone}.</label>
@@ -6298,15 +6327,18 @@ function CustomerContactModal({ profile: initialProfile, rentals, emailTemplates
         {isCustom && <label className="contact-custom-body">Message body<textarea maxLength={channel==='sms' ? 600 : 5000} value={customBody} onChange={e=>setCustomBody(e.target.value)} placeholder="Write your rental update" rows={4}/></label>}
         {needsRental && !rentalId && <small>Select the rental to include its details.</small>}
         {channel === 'email' && selectedTemplate?.subject && <div className="contact-subject"><span>Subject</span><strong>{currentPreview?.subject || renderMessagePreview(selectedTemplate.subject, profile, selectedRental, charge, extension)}</strong></div>}
-        <div className="contact-preview"><div><span>{channel === 'email' ? 'Email' : 'Text'} preview</span><small>{preview.length} characters</small></div>{currentPreview?.html ? <iframe title="Branded email preview" sandbox="" srcDoc={currentPreview.html}/> : <p>{needsRental && !currentPreview?.text ? 'Your completed message will appear here.' : preview || 'Choose a template to preview the message.'}</p>}
+        {documentNotice ? <div className="contact-document-notice" role="status">
+          <strong>{documentNotice}</strong>
+          <button type="button" disabled={previewing} onClick={() => setPreviewRevision(n => n + 1)}>Check again</button>
+        </div> : <div className="contact-preview"><div><span>{channel === 'email' ? 'Email' : 'Text'} preview</span><small>{preview.length} characters</small></div>{currentPreview?.html ? <iframe title="Branded email preview" sandbox="" srcDoc={currentPreview.html}/> : <p>{needsRental && !currentPreview?.text ? 'Your completed message will appear here.' : preview || 'Choose a template to preview the message.'}</p>}
           {channel === 'email' && isInvoice && currentPreview?.attachment && <InvoiceFile attachment={currentPreview.attachment}/>}
-          {currentPreview?.error && <small role="alert">{currentPreview.error} <button type="button" onClick={()=>setPreviewRevision(n=>n+1)}>Refresh preview</button></small>}</div>
+          {currentPreview?.error && <small role="alert">{currentPreview.error} <button type="button" onClick={()=>setPreviewRevision(n=>n+1)}>Refresh preview</button></small>}</div>}
         {samplePickupLink && selectedTemplate?.id === 'review-pickup' && <div role="status" className="contact-destination ready">
           <div><strong>Local preview · no text sent</strong><a href={samplePickupLink} target="_blank" rel="noreferrer">Open customer pickup inspection</a></div>
         </div>}
         {error && <p className="form-error" role="alert">{error}</p>}
       </div>
-      <footer className="customer-contact-actions"><span>{canSendToDestination ? `Will send to ${destination}` : 'A valid destination is required.'}</span><div><button className="contact-cancel" type="button" onClick={onClose}>Cancel</button><button className="contact-send" disabled={sending || !selectedTemplate || !canSendToDestination || (needsRental && (!currentPreview?.text || previewing))}><Send size={15}/>{sending ? 'Sending…' : selectedTemplate?.id === 'review-pickup' ? 'Simulate pickup text' : `Send ${channel === 'email' ? 'email' : 'text'}`}</button></div></footer>
+      <footer className="customer-contact-actions"><span>{documentNotice ? 'No text sent' : canSendToDestination ? `Will send to ${destination}` : 'A valid destination is required.'}</span><div><button className="contact-cancel" type="button" onClick={onClose}>Cancel</button><button className="contact-send" disabled={sending || !selectedTemplate || !canSendToDestination || (needsRental && (!currentPreview?.text || previewing))}><Send size={15}/>{sending ? 'Sending…' : selectedTemplate?.id === 'review-pickup' ? 'Simulate pickup text' : `Send ${channel === 'email' ? 'email' : 'text'}`}</button></div></footer>
     </form>
   </div>;
 }

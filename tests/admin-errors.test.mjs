@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {adminErrorMessage,installFunctionErrors} from '../src/lib/adminErrors.js';
+import {adminErrorMessage,installFunctionErrors,contactTextError} from '../src/lib/adminErrors.js';
 import {createPortalTransport,describeRequest} from '../src/lib/portalTransport.js';
 test('plain booking errors survive the Edge SDK boundary',async()=>{
  const client={functions:{invoke:async()=>({data:null,error:{message:'Edge Function returned a non-2xx status code',context:new Response(JSON.stringify({error:'This customer already has an open rental. Contact Rent Me CT.'}))}})}};
@@ -144,4 +144,31 @@ test('missing email after save directs staff to repair the existing customer', a
   await new Promise(resolve => setImmediate(resolve));
   assert.match(h.events.at(-1)[1], /Booking saved.*Edit customer.*Contact.*Do not create another booking/);
   assert.equal(h.calls[1].rentalId, 'saved');
+});
+
+test('SMS previews cannot lock a rental, while actual sends still block duplicate writes', async () => {
+  const url = 'https://db.example/functions/v1/send-rental-due-reminders';
+  const request = body => ({method:'POST', body:JSON.stringify({customerId:'c', rentalId:'r', ...body})});
+  const preview = request({preview:true, previewTemplateId:'upload'});
+  const send = request({smsTemplateId:'upload'});
+  assert.equal(describeRequest(url,preview).read, true);
+  assert.equal(describeRequest(url,send).read, false);
+  assert.equal(describeRequest(url,request({preview:true})).read, false);
+  let finish;
+  const transport = createPortalTransport({fetch: () => new Promise(resolve => {finish = resolve;})});
+  transport.setOwner('staff');
+  const pending = transport.fetch(url,send);
+  await assert.rejects(transport.fetch(url,send), error =>
+    contactTextError({context:error}).includes('Another action is still processing'));
+  finish(Response.json({manual:{status:'delivered'}}));
+  await pending;
+  assert.equal(transport.snapshot().length,0);
+});
+
+test('Contact distinguishes a lost response from a blocked send and a rejected message', () => {
+  const message='Failed to send a request to the Edge Function';
+  assert.match(contactTextError({message,context:new TypeError('Load failed')}),/Delivery is unconfirmed/);
+  assert.match(contactTextError({message},true),/No text was sent/);
+  assert.match(contactTextError({message,context:{code:'WRITE_UNCONFIRMED'}}),/Check saved result/);
+  assert.match(contactTextError({error:'Customer opted out. They must reply START.'}),/opted out/);
 });

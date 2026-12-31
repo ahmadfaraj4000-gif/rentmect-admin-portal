@@ -34,6 +34,8 @@ export function describeRequest(input, options = {}) {
   const route = url.pathname.split('/').at(-1);
   const rpc = url.pathname.includes('/rest/v1/rpc/');
   const read = ['GET', 'HEAD', 'OPTIONS'].includes(method)
+    || (url.pathname.endsWith('/functions/v1/send-rental-due-reminders')
+      && body.preview === true && body.customerId && Boolean(body.previewTemplateId) && !body.smsTemplateId)
     || (rpc && isReadRpc(route))
     || url.pathname.startsWith('/auth/')
     || url.pathname.includes('/storage/v1/object/sign/')
@@ -80,7 +82,8 @@ export function createPortalTransport({ fetch: fetchImpl, storage, now = Date.no
     const requestOwner = owner;
     const tracked = !request.read && !request.background && Boolean(owner);
     if (tracked && entries.has(request.key)) {
-      throw new Error('This task is still processing or needs its saved result checked. Use Check saved result before submitting it again.');
+      const code = entries.get(request.key).status === 'sending' ? 'WRITE_IN_PROGRESS' : 'WRITE_UNCONFIRMED';
+      throw Object.assign(new Error('This task is still processing or needs its saved result checked. Use Check saved result before submitting it again.'), {code});
     }
     if (tracked) {
       entries.set(request.key, { ...request, startedAt: now(), status: 'sending' });
