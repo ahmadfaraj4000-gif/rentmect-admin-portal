@@ -6,6 +6,8 @@ export function adminError(error, operation = 'Complete this action') {
   const match = `${code} ${message}`;
   const requestId = /^[a-zA-Z0-9-]{8,64}$/.test(source.requestId || '') ? source.requestId : null;
   const result = (code, message, field = null) => ({ code, message: code === 'UNEXPECTED_ERROR' && requestId ? `${message} Reference: ${requestId}.` : message, field, ...(requestId ? {requestId} : {}) });
+  if (message === 'The customer does not have an email address.')
+    return result('BOOKING_EMAIL_REQUIRED', 'The customer needs an email to sign in, even for a text link. Add their email under Customers → Edit customer before retrying.');
   if (/rentals_one_active_per_customer|customer already has an (?:active|open) rental|already have an active rental/i.test(match))
     return result('CUSTOMER_RENTAL_OPEN','This customer already has an open rental. Open the existing rental to review it. Complete its physical return and inspection before starting another rental, or use an extension or vehicle swap.','customerId');
   if (/customer already has a rental scheduled|customer.*(?:overlap|conflicting reservation)/i.test(match))
@@ -32,8 +34,10 @@ export function adminError(error, operation = 'Complete this action') {
 export function adminErrorMessage(error, operation) { return adminError(error, operation).message; }
 
 export function installFunctionErrors(client) {
-  const invoke = client.functions.invoke.bind(client.functions);
-  client.functions.invoke = async (...args) => {
+  // Supabase returns a new FunctionsClient from its getter on every access.
+  const functions = client.functions;
+  const invoke = functions.invoke.bind(functions);
+  functions.invoke = async (...args) => {
     const result = await invoke(...args);
     if (!result.error) return result;
     let payload;
@@ -42,5 +46,6 @@ export function installFunctionErrors(client) {
     const error = Object.assign(new Error(detail.message), detail, { context: result.error.context });
     return {...result,error};
   };
+  Object.defineProperty(client, 'functions', { value: functions, configurable: true });
   return client;
 }

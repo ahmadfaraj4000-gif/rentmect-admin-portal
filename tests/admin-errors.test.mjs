@@ -51,7 +51,7 @@ async function bookingHarness(invoke) {
  const context=vm.createContext({
   manualBookingInFlight:{current:false},adminErrorMessage,
   manualBookingForm:{customerMode:'existing',customerId:'customer',vehicleId:'car',onboardingDelivery:'both',existingPhone:'8605550100',driverLicenseNumber:'',driverLicenseState:'',insuranceProvider:'',insurancePolicyNumber:''},
-  profiles:[{id:'customer',full_name:'Synthetic Customer',date_of_birth:'1990-01-01'}],vehicles:[{id:'car'}],bookingPolicy:{},
+  profiles:[{id:'customer',email:'customer@example.test',full_name:'Synthetic Customer',date_of_birth:'1990-01-01'}],vehicles:[{id:'car'}],bookingPolicy:{},
   requireStaffPermission:()=>true,isEligibleAdminBirthday:()=>true,isValidUSPhone:()=>true,getBookingWindow:()=>({valid:true}),
   setManualBookingError:x=>errors.push(x),setManualBookingSubmitting:x=>events.push(['busy',x]),notify:(...args)=>events.push(['notice',...args]),
   setManualBookingForm:()=>events.push(['reset']),clearBookingDraft:()=>{},refreshAfterSavedTask:()=>{},
@@ -97,4 +97,51 @@ test('successful completion link uses only the saved rental and leaves booking e
 test('missing confirmation never sends a link or claims booking success',async()=>{
  const h=await bookingHarness(async()=>({data:{}}));await h.submit();
  assert.match(h.errors.at(-1),/Check Rental Manager/);assert.equal(h.calls.length,1);assert.ok(!h.events.some(e=>e[0]==='reset'));
+});
+
+test('Supabase completion-link failures keep the server reason on every invocation', async () => {
+  const { createClient } = await import('@supabase/supabase-js');
+  const reason = 'Checklist texts require a verified phone and active rental SMS consent.';
+  const transport = createPortalTransport({
+    fetch: async () => Response.json({ error: reason, requestId: 'delivery-123' }, { status: 400 }),
+  });
+  const client = createClient('https://example.test', 'synthetic', {
+    global: { fetch: transport.fetch },
+    auth: { persistSession: false, autoRefreshToken: false },
+    realtime: { transport: class {} },
+  });
+  installFunctionErrors(client);
+  for (const delivery of ['text', 'both']) {
+    const { error } = await client.functions.invoke('admin-manual-booking', {
+      body: { action: 'create_onboarding_link', rentalId: 'saved-rental', delivery },
+    });
+    assert.equal(adminErrorMessage(error, 'Send completion link'), reason);
+    assert.equal(error.requestId, 'delivery-123');
+    assert.equal(error.context.status, 400);
+  }
+});
+
+test('missing email stops guided delivery before save and still allows booking without a link', async () => {
+  const h = await bookingHarness(async () => ({ data: { rental: { id: 'saved' } } }));
+  h.context.profiles[0].email = null;
+  for (const delivery of ['both', 'email', 'text']) {
+    h.context.manualBookingForm.onboardingDelivery = delivery;
+    await h.submit();
+    assert.match(h.errors.at(-1), /signs in by email.*Do not send yet/);
+    assert.equal(h.calls.length, 0);
+  }
+  h.context.manualBookingForm.onboardingDelivery = 'none';
+  await h.submit();
+  assert.equal(h.calls.length, 1);
+  assert.ok(h.events.some(event => event[0] === 'focus' && event[1] === 'saved'));
+});
+
+test('missing email after save directs staff to repair the existing customer', async () => {
+  const h = await bookingHarness(async body => body.action
+    ? { data: { error: 'The customer does not have an email address.' } }
+    : { data: { rental: { id: 'saved' } } });
+  await h.submit();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(h.events.at(-1)[1], /Booking saved.*Edit customer.*Contact.*Do not create another booking/);
+  assert.equal(h.calls[1].rentalId, 'saved');
 });

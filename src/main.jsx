@@ -3873,6 +3873,10 @@ function App() {
     )) {
       return rejectBooking('Enter a real birthday for a renter who is at least 21 years old.');
     }
+    if (manualBookingForm.customerMode === 'existing' && manualBookingForm.onboardingDelivery !== 'none'
+      && !selectedExistingCustomer?.email?.trim()) {
+      return rejectBooking('No email on this profile. The customer signs in by email even for a text link. Add their email under Customers → Edit customer, or select “Do not send yet” to save without a link.');
+    }
     const deliveryNeedsText = ['text', 'both'].includes(manualBookingForm.onboardingDelivery);
     const deliveryPhone = manualBookingForm.customerMode === 'new' ? manualBookingForm.phone : manualBookingForm.existingPhone;
     if (deliveryNeedsText && !isValidUSPhone(deliveryPhone)) {
