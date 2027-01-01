@@ -8977,11 +8977,12 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
     rentalStatus: rental.status,
     customerName,
     balanceDue,
+    hasOutstandingCharge: summaryOnly && rental.outstanding_charge,
     paymentStatus: rental.payment_status,
     formatMoney: money,
   });
-  const adminState = rental.damage_deposit_hold ? baseAdminState : summaryOnly && rental.status !== 'cancelled' && (rental.payment_status !== 'paid' || rental.outstanding_charge)
-    ? { label: rental.status === 'completed' ? 'Returned · Balance due' : 'Payment Due', tone: 'payment-due', next: '' }
+  const adminState = rental.damage_deposit_hold ? baseAdminState : summaryOnly && paymentAction
+    ? { label: rental.status === 'completed' ? 'Returned · Balance due' : 'Payment Due', tone: 'payment-due', next: paymentAction.next }
     : paymentAction
     ? { label: paymentAction.label, tone: balanceDue > 0.005 ? 'payment-due' : 'warning', next: paymentAction.next }
     : baseAdminState;
@@ -9021,7 +9022,7 @@ function RentalRow({ transferWorkspace, dismissDocumentsNotice, operationsStaff,
   const pendingExtension = extensionAttention?.status === 'pending';
   // The top notice handles the request. Keep other warnings visible and include
   // the insurance status in their full dialog without repeating the notice.
-  if (!pendingExtension && !needsActionReasons.length) needsActionReasons.push(adminState.next);
+  if (!pendingExtension && !needsActionReasons.length && adminState.next?.trim()) needsActionReasons.push(adminState.next);
   const showCollapsedNeedsAction = showNeedsActionSummary && !detailsExpanded && needsActionReasons.length > 0;
   if (pendingExtension) {
     const insuranceStatus = extensionInsuranceAttention?.status === 'approved'
